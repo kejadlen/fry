@@ -1,0 +1,51 @@
+# fry architecture
+
+fry is one Rust crate. The library holds all the logic, and the binary only
+parses arguments, runs the library, and writes the result. This page
+describes the library's modules and how data moves between them. The
+reasons behind these choices are in the [decision records](adr/README.md).
+
+## Modules
+
+fry is split into the following modules:
+
+| Module | Responsibility |
+|---|---|
+| `matcher` | fzy's match test, score, and match positions, plus substring search. Pure functions with no IO. |
+| `candidate` | Splitting input into records and parsing keyed records. |
+| `search` | Turning a query, a matching mode, an order, and candidates into ordered hits. |
+| `reader` | Streaming stdin into batches of candidates. |
+| `preview` | Running the preview command for the highlighted record. |
+| `ansi` | Parsing color codes in preview output and clipping lines to the pane. |
+| `ui` | Drawing on `/dev/tty` and mapping keys to actions. |
+| `app` | The event loop, and the only owner of state. |
+
+## Data flow
+
+`app` owns all state. Every other module either is a pure function or talks
+to `app` over a channel, so no state is shared between tasks.
+
+Input arrives while fry is already running. `reader` sends batches of
+candidates as `fd` or `rg` produces them, and `app` keeps them as an
+append-only list of shared chunks. A search works on a copy of that list,
+which costs one reference count per chunk. Reading never waits for a
+search, and a search never waits for reading.
+
+Searches are versioned rather than cancelled. Each query change bumps a
+generation number, and a single search worker receives the query, the
+generation, and the chunks. `app` discards any result with an older
+generation, so fast typing never queues stale work. When a new batch
+arrives, only that batch is searched with the current query, and its hits
+are merged into the existing results.
+
+The preview follows the highlight. When the highlight moves, `preview`
+waits about 30 ms in case it moves again, kills any preview still running,
+and starts the new one. It tags output with the record's id, and `app`
+drops output tagged with any other id.
+
+Drawing is a function of state. `ui` maps each key to an action for `app`
+to apply, then redraws the whole frame from `app`'s state in one write.
+
+fry always leaves the terminal usable. A guard restores it when fry exits
+or panics, and SIGHUP or SIGTERM, such as Rex closing the float, restores
+it before fry exits with status 130.
