@@ -323,6 +323,7 @@ mod tests {
     use hegel::generators::sampled_from;
 
     use super::*;
+    use crate::search::Order;
 
     const ENTER: Action = Action::Accept(AcceptKey::Enter);
     /// Five records to a page.
@@ -445,6 +446,22 @@ mod tests {
         act(&mut picker, Action::Insert('b'));
 
         assert_eq!(list(&mut picker), [">b", "xb", "xb"]);
+    }
+
+    #[test]
+    fn input_order_highlights_the_first_match_rather_than_the_best() {
+        let mut picker = picker(Options {
+            order: Order::Input,
+            ..Options::default()
+        });
+        add(&mut picker, &["x", "a-b"]);
+        act(&mut picker, Action::Down);
+
+        act(&mut picker, Action::Insert('a'));
+        act(&mut picker, Action::Insert('b'));
+        add(&mut picker, &["ab"]);
+
+        assert_eq!(list(&mut picker), [">a-b", "ab"]);
     }
 
     #[test]

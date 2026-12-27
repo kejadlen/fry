@@ -83,9 +83,11 @@ starts on the right at half the width.
 
 ## Highlight
 
-Changing the query highlights the best match. As records arrive, the
-highlight stays on the best match until a key moves it. After that, it stays
-on its record.
+Changing the query highlights the first match in the list. With
+`--order rank`, that is the best match. With `--order input`, it is the
+earliest match in the input, even if a later one scores higher. As records
+arrive, the highlight stays on the first match in the list until a key moves
+it. After that, it stays on its record.
 
 ## Preview output
 
