@@ -9,6 +9,9 @@ fry [OPTIONS]
 fry reads records from stdin and draws its interface full-screen on
 `/dev/tty`. It writes the accepted record to stdout.
 
+Records have to come from a pipe or a file. When stdin is a terminal, fry
+exits with status 2.
+
 ## Options
 
 | Option | Description |
@@ -19,7 +22,7 @@ fry reads records from stdin and draws its interface full-screen on
 | `-e`, `--exact` | Match the query as a substring instead of fuzzily. |
 | `--order <rank\|input>` | `rank` (default) sorts matches by score. `input` keeps them in input order. |
 | `--header <TEXT>` | Show `TEXT` on a line above the prompt. |
-| `--preview <CMD>` | Run `sh -c CMD` for the highlighted record and show its output beside the list. Each `{}` in `CMD` becomes the record's value, shell-quoted. |
+| `--preview <CMD>` | Run `sh -c CMD` for the highlighted record and show its output beside the list. Each `{}` in `CMD` becomes the record's value, shell-quoted, so don't put quotes around `{}`. |
 | `--accept <KEYS>` | Extra keys that accept the highlighted record, comma-separated, such as `ctrl-y,ctrl-o`. |
 
 ### Accept keys
@@ -53,8 +56,8 @@ Each output record ends with the input delimiter: a newline, or NUL with
 |---|---|
 | 0 | A record was accepted. |
 | 1 | Enter was pressed with no matches. Nothing is written. |
-| 2 | An error occurred, such as an invalid option or no `/dev/tty`. |
-| 130 | The user aborted. |
+| 2 | An error occurred, such as an invalid option, a terminal on stdin, or no `/dev/tty`. |
+| 130 | The user aborted, or fry received SIGHUP, SIGINT, or SIGTERM. |
 
 ## Keys
 
@@ -70,12 +73,26 @@ Each output record ends with the input delimiter: a newline, or NUL with
 | Accept | Enter, and each `--accept` key |
 | Abort | Esc, Ctrl-C, Ctrl-G |
 
-Keys aren't configurable.
+Keys aren't configurable. Ctrl-H also deletes a character, since some
+terminals send it for Backspace, unless `--accept` lists it.
 
 ## Layout
 
 From the top: the header (if any), the prompt, then the list. The preview
 starts on the right at half the width.
+
+## Highlight
+
+Changing the query highlights the best match. As records arrive, the
+highlight stays on the best match until a key moves it. After that, it stays
+on its record.
+
+## Preview output
+
+The pane shows the command's stdout and stderr together. Colors and text
+attributes are kept, and other control sequences are dropped. Lines are cut
+off at the pane's edge. Output past 1 MiB is cut off, and the command is
+killed.
 
 ## Matching
 
@@ -88,6 +105,9 @@ Matching compares bytes and ignores ASCII case.
 
 With `--order rank`, matches are sorted by fzy's score, highest first. An
 empty query matches every record and keeps input order.
+
+As in fzy, fuzzy mode neither scores nor highlights a label over 1024 bytes.
+It still matches, and ranks below the scored matches.
 
 Values are output byte for byte. Labels that aren't valid UTF-8 are
 displayed with replacement characters.

@@ -1,6 +1,8 @@
-//! The event loop, and the only owner of state.
+//! What the command line asks of fry.
 
+use crate::search::Mode;
 use crate::search::Order;
+use crate::search::Search;
 use crate::ui::AcceptKey;
 
 /// What the command line asks of fry. `docs/reference.md` defines each field's
@@ -18,4 +20,13 @@ pub struct Options {
     /// the output names the accepting key. `enter` accepts whether or not it
     /// is listed here.
     pub accept: Vec<AcceptKey>,
+}
+
+impl Options {
+    pub(crate) fn search(&self) -> Search {
+        Search {
+            mode: if self.exact { Mode::Exact } else { Mode::Fuzzy },
+            order: self.order,
+        }
+    }
 }

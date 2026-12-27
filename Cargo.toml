@@ -14,7 +14,7 @@ tracing = "*"
 tracing-subscriber = { version = "*", features = ["env-filter"] }
 
 # errors and files
-fs-err = { version = "*", features = ["tokio"] }
+fs-err = "*"
 miette = { version = "*", features = ["fancy"] }
 thiserror = "*"
 

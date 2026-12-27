@@ -38,6 +38,11 @@ generation, so fast typing never queues stale work. When a new batch
 arrives, only that batch is searched with the current query, and its hits
 are merged into the existing results.
 
+Until a new query's first result arrives, the list still shows the old
+query's hits. Movement and accept keys pressed in that time wait for the
+result, so typing a query and pressing Enter at once accepts that query's
+best match.
+
 The preview follows the highlight. When the highlight moves, `preview`
 waits about 30 ms in case it moves again, kills any preview still running,
 and starts the new one. It tags output with the record's id, and `app`
@@ -47,5 +52,5 @@ Drawing is a function of state. `ui` maps each key to an action for `app`
 to apply, then redraws the whole frame from `app`'s state in one write.
 
 fry always leaves the terminal usable. A guard restores it when fry exits
-or panics, and SIGHUP or SIGTERM, such as Rex closing the float, restores
-it before fry exits with status 130.
+or panics. So does SIGHUP, SIGINT, or SIGTERM, such as when Rex closes the
+float, and fry then exits with status 130.
