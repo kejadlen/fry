@@ -2,7 +2,7 @@
 //!
 //! A candidate's id is its position in the append-only list of input. Searches
 //! are versioned by the query's generation. One worker takes them in turn,
-//! splits each across the cores, and stops one when a newer query arrives
+//! splits each across all cores but one, and stops one when a newer query arrives
 //! (`docs/adr/0009-split-and-stop-searches.md`).
 
 use std::cmp::Ordering;
@@ -102,7 +102,7 @@ impl Search {
     }
 
     /// Starts the search worker, a thread that answers each [`Request`] with a
-    /// [`Response`]. It splits large searches across the available cores, and
+    /// [`Response`]. It splits large searches across all cores but one, and
     /// stops once either channel is closed.
     pub fn spawn(
         self,
@@ -112,7 +112,8 @@ impl Search {
     ) {
         let (request_tx, request_rx) = mpsc::unbounded_channel();
         let (response_tx, response_rx) = mpsc::unbounded_channel();
-        let split = Split::across(thread::available_parallelism().map_or(1, usize::from));
+        let cores = thread::available_parallelism().map_or(1, usize::from);
+        let split = Split::across(search_threads(cores));
         thread::spawn(move || self.work(split, request_rx, &response_tx));
 
         (request_tx, response_rx)
@@ -203,6 +204,13 @@ impl Search {
             }
         }
     }
+}
+
+/// How many threads to search with on this many cores. One core is left for the
+/// event loop and the terminal, which otherwise wait milliseconds for a turn,
+/// and the echo of a key waits with them.
+fn search_threads(cores: usize) -> usize {
+    cores.saturating_sub(1).max(1)
 }
 
 /// How to divide a search. This affects how long it takes and never its hits.
@@ -367,6 +375,11 @@ mod tests {
 
     fn found(search: Search, query: &str, labels: &[&[u8]]) -> Vec<usize> {
         ids(&search.hits(query.as_bytes(), 0, &[chunk(labels)]))
+    }
+
+    #[test]
+    fn searching_leaves_a_core_free_if_there_is_another() {
+        assert_eq!([0, 1, 2, 3, 8].map(search_threads), [1, 1, 1, 2, 7]);
     }
 
     #[test]

@@ -59,13 +59,14 @@ pub fn score(query: &[u8], label: &[u8]) -> Option<f64> {
         Shape::Unscored => f64::NEG_INFINITY,
         Shape::Whole => f64::INFINITY,
         Shape::Partial => {
-            let mut columns = columns(label);
+            // Nothing before the first query byte's first match can score.
+            let start = query.first().and_then(|&byte| find(byte, label));
+            let start = start.unwrap_or_default();
+            let mut cells = vec![Cell::NO_MATCH; label.len().saturating_sub(start)];
             for (row, &byte) in query.iter().enumerate() {
-                fill_row(&mut columns, byte, Row::of(row, query));
+                fill_row(label, start, &mut cells, byte, Row::of(row, query));
             }
-            columns
-                .last()
-                .map_or(f64::NEG_INFINITY, |column| column.cell.best)
+            cells.last().map_or(f64::NEG_INFINITY, |cell| cell.best)
         }
     })
 }
@@ -103,13 +104,18 @@ pub fn exact(query: &[u8], label: &[u8]) -> Option<Range<usize>> {
 fn is_subsequence(query: &[u8], label: &[u8]) -> bool {
     let mut rest = label;
 
-    query.iter().all(|byte| {
-        let found = memchr::memchr2(byte.to_ascii_lowercase(), byte.to_ascii_uppercase(), rest);
+    query.iter().all(|&byte| {
+        let found = find(byte, rest);
         if let Some(at) = found {
             rest = rest.get(at.saturating_add(1)..).unwrap_or_default();
         }
         found.is_some()
     })
+}
+
+/// The first place `byte` appears in `label`, in either case.
+fn find(byte: u8, label: &[u8]) -> Option<usize> {
+    memchr::memchr2(byte.to_ascii_lowercase(), byte.to_ascii_uppercase(), label)
 }
 
 /// The cases fzy settles by length alone, for a label that matches.
@@ -134,13 +140,6 @@ impl Shape {
     }
 }
 
-/// One byte of the label, with its cell in the row last filled.
-struct Column {
-    byte: u8,
-    bonus: f64,
-    cell: Cell,
-}
-
 /// The scores for the query up to one byte and the label up to one column.
 #[derive(Clone, Copy)]
 struct Cell {
@@ -149,6 +148,13 @@ struct Cell {
     /// The best score with this query byte matched at or before this column
     /// (fzy's `M`).
     best: f64,
+}
+
+impl Cell {
+    const NO_MATCH: Self = Self {
+        ending: f64::NEG_INFINITY,
+        best: f64::NEG_INFINITY,
+    };
 }
 
 /// Where a query byte falls, which decides how its row is scored.
@@ -167,27 +173,6 @@ impl Row {
     }
 }
 
-fn columns(label: &[u8]) -> Vec<Column> {
-    // The start of a label counts as the start of a path component.
-    let mut previous = b'/';
-
-    label
-        .iter()
-        .map(|&byte| {
-            let column = Column {
-                byte: byte.to_ascii_lowercase(),
-                bonus: bonus(previous, byte),
-                cell: Cell {
-                    ending: f64::NEG_INFINITY,
-                    best: f64::NEG_INFINITY,
-                },
-            };
-            previous = byte;
-            column
-        })
-        .collect()
-}
-
 /// The reward for matching `byte` when it follows `previous`.
 fn bonus(previous: u8, byte: u8) -> f64 {
     if !byte.is_ascii_alphanumeric() {
@@ -204,53 +189,53 @@ fn bonus(previous: u8, byte: u8) -> f64 {
 }
 
 /// fzy's `match_row`: turns the previous query byte's row into this one's, in
-/// place.
-fn fill_row(columns: &mut [Column], byte: u8, row: Row) {
-    let wanted = byte.to_ascii_lowercase();
+/// place. The first cell is for the label's byte at `start`.
+fn fill_row(label: &[u8], start: usize, cells: &mut [Cell], wanted: u8, row: Row) {
+    let wanted = wanted.to_ascii_lowercase();
     let gap = if row.last {
         SCORE_GAP_TRAILING
     } else {
         SCORE_GAP_INNER
     };
     // The previous row's cell one column to the left.
-    let mut diagonal = Cell {
-        ending: f64::NEG_INFINITY,
-        best: f64::NEG_INFINITY,
-    };
+    let mut diagonal = Cell::NO_MATCH;
     let mut best = f64::NEG_INFINITY;
-    let mut leading_gap = 0.0;
+    // The start of a label counts as the start of a path component.
+    let mut previous = start
+        .checked_sub(1)
+        .and_then(|before| label.get(before))
+        .copied()
+        .unwrap_or(b'/');
 
-    for (index, column) in columns.iter_mut().enumerate() {
-        let ending = if column.byte != wanted {
+    for ((index, &byte), cell) in label.iter().enumerate().skip(start).zip(cells) {
+        let ending = if byte.to_ascii_lowercase() != wanted {
             f64::NEG_INFINITY
         } else if row.first {
-            leading_gap + column.bonus
-        } else if index > 0 {
+            // Multiplied rather than summed, to round as fzy does.
+            index as f64 * SCORE_GAP_LEADING + bonus(previous, byte)
+        } else {
             // A consecutive match earns its own score instead of the bonus.
             f64::max(
-                diagonal.best + column.bonus,
+                diagonal.best + bonus(previous, byte),
                 diagonal.ending + SCORE_MATCH_CONSECUTIVE,
             )
-        } else {
-            f64::NEG_INFINITY
         };
         best = f64::max(ending, best + gap);
-        diagonal = std::mem::replace(&mut column.cell, Cell { ending, best });
-        // Multiplied rather than summed, to round as fzy does.
-        leading_gap = index.saturating_add(1) as f64 * SCORE_GAP_LEADING;
+        diagonal = std::mem::replace(cell, Cell { ending, best });
+        previous = byte;
     }
 }
 
 /// fzy's `match_positions` backtrace. It needs every row, so it takes memory
 /// in proportion to the two lengths multiplied, which [`MATCH_MAX_LEN`] bounds.
 fn backtrace(query: &[u8], label: &[u8]) -> Vec<usize> {
-    let mut columns = columns(label);
+    let mut cells = vec![Cell::NO_MATCH; label.len()];
     let rows: Vec<Vec<Cell>> = query
         .iter()
         .enumerate()
         .map(|(row, &byte)| {
-            fill_row(&mut columns, byte, Row::of(row, query));
-            columns.iter().map(|column| column.cell).collect()
+            fill_row(label, 0, &mut cells, byte, Row::of(row, query));
+            cells.clone()
         })
         .collect();
 
@@ -610,6 +595,22 @@ mod tests {
             Some(actual) => assert!((actual - expected).abs() < 1e-9),
             None => assert_eq!(expected, f64::NEG_INFINITY),
         }
+    }
+
+    /// Exactly the same, since the least difference in rounding could reorder
+    /// hits.
+    #[hegel::test(test_cases = 1000)]
+    fn score_is_the_same_as_from_the_whole_table(tc: TestCase) {
+        let (query, label) = tc.draw(matching());
+        tc.assume(!query.is_empty() && query.len() < label.len());
+
+        let mut cells = vec![Cell::NO_MATCH; label.len()];
+        for (row, &byte) in query.iter().enumerate() {
+            fill_row(&label, 0, &mut cells, byte, Row::of(row, &query));
+        }
+
+        let whole = cells.last().unwrap().best;
+        assert_eq!(score(&query, &label).unwrap().to_bits(), whole.to_bits());
     }
 
     /// fzy's scoring rules applied to each way of placing `query` in `label`

@@ -40,7 +40,8 @@ and skips older ones still waiting, so fast typing never queues stale work.
 way. When a new batch arrives, only that batch is searched with the current
 query, and its hits are merged into the existing results.
 
-The worker splits all but small searches across the available cores.
+The worker splits all but small searches across all cores but one, which is
+left for the event loop and the terminal so that keys show promptly.
 Threads take one block of records at a time, so a slow core or a costly
 block doesn't hold up the others. They then put the hits in order the same
 way, one range at a time. The hits and their order are the same however the

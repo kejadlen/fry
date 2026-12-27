@@ -21,6 +21,10 @@ const CHUNK_SIZES: [usize; 6] = [1, 40_000, 300, 7, 12_000, 2_500];
 const RARE_EVERY: usize = 50_000;
 const RARE: &str = "zebra";
 const BROAD: [&str; 3] = ["c", "co", "component"];
+/// How long to rest before a search, as between a user's keys. Cores slow down
+/// when idle and take tens of milliseconds to speed up again, so a search after
+/// a pause takes longer than one that follows another.
+const PAUSE: Duration = Duration::from_millis(400);
 /// How far into a search the next key arrives.
 const NEXT_KEY: Duration = Duration::from_millis(50);
 
@@ -32,6 +36,16 @@ fn main() {
     for records in [500_000, 2_000_000] {
         let chunks = chunks(records);
         println!("\n{records} records");
+
+        let (time, hits) = median(|| {
+            thread::sleep(PAUSE);
+            let start = Instant::now();
+            bench.send(BROAD[0], &chunks);
+            let hits = bench.receive().hits.len();
+            (start.elapsed(), hits)
+        });
+        let name = format!("{}, after {PAUSE:?} idle", BROAD[0]);
+        println!("  {name:<28} {time:>8.1?}  {hits} hits");
 
         for query in BROAD.into_iter().chain([RARE]) {
             let (time, hits) = median(|| {
