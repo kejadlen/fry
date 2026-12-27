@@ -7,6 +7,10 @@ edition = "2024"
 name = "fry"
 path = "src/bin/fry/main.rs"
 
+[[bench]]
+name = "search"
+harness = false
+
 [dependencies]
 # cli (the binary)
 clap = { version = "*", features = ["derive"] }

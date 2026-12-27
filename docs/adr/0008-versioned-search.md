@@ -1,7 +1,7 @@
 # 0008: Version searches instead of cancelling them
 
 Date: 2026-12-26
-Status: Accepted
+Status: Superseded by 0009
 
 ## Context
 

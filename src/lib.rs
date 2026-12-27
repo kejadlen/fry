@@ -15,6 +15,7 @@ pub mod ansi;
 pub mod app;
 pub mod candidate;
 pub mod matcher;
+mod parallel;
 pub mod preview;
 pub mod reader;
 pub mod search;

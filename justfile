@@ -23,6 +23,10 @@ mutants:
     fi
     exit "$rc"
 
+# Times searches in a release build. Compare runs on the same idle machine.
+bench:
+    cargo bench --bench search
+
 all: fmt clippy coverage
 
 install:

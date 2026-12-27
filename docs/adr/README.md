@@ -13,7 +13,8 @@ decision changes, a new record supersedes it.
 | [0005: Match on bytes, ignoring ASCII case](0005-byte-matching.md) | Accepted |
 | [0006: Make keyed records opt-in](0006-opt-in-keyed-records.md) | Accepted |
 | [0007: Name the accepting key in the output](0007-name-accept-key.md) | Accepted |
-| [0008: Version searches instead of cancelling them](0008-versioned-search.md) | Accepted |
+| [0008: Version searches instead of cancelling them](0008-versioned-search.md) | Superseded by 0009 |
+| [0009: Split searches across cores, and stop outdated ones](0009-split-and-stop-searches.md) | Accepted |
 
 New records copy this shape:
 

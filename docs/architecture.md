@@ -14,6 +14,7 @@ fry is split into the following modules:
 | `matcher` | fzy's match test, score, and match positions, plus substring search. Pure functions with no IO. |
 | `candidate` | Splitting input into records and parsing keyed records. |
 | `search` | Turning a query, a matching mode, an order, and candidates into ordered hits. |
+| `parallel` | Splitting a search's work across threads, and stopping it early. |
 | `reader` | Streaming stdin into batches of candidates. |
 | `preview` | Running the preview command for the highlighted record. |
 | `ansi` | Parsing color codes in preview output and clipping lines to the pane. |
@@ -31,12 +32,19 @@ append-only list of shared chunks. A search works on a copy of that list,
 which costs one reference count per chunk. Reading never waits for a
 search, and a search never waits for reading.
 
-Searches are versioned rather than cancelled. Each query change bumps a
-generation number, and a single search worker receives the query, the
-generation, and the chunks. `app` discards any result with an older
-generation, so fast typing never queues stale work. When a new batch
-arrives, only that batch is searched with the current query, and its hits
-are merged into the existing results.
+Searches are versioned. Each query change bumps a generation number, and a
+single search worker receives the query, the generation, and the chunks.
+When a newer generation arrives, the worker stops the search it is running
+and skips older ones still waiting, so fast typing never queues stale work.
+`app` discards any result with an older generation that was already on its
+way. When a new batch arrives, only that batch is searched with the current
+query, and its hits are merged into the existing results.
+
+The worker splits all but small searches across the available cores.
+Threads take one block of records at a time, so a slow core or a costly
+block doesn't hold up the others. They then put the hits in order the same
+way, one range at a time. The hits and their order are the same however the
+search was split.
 
 Until a new query's first result arrives, the list still shows the old
 query's hits. Movement and accept keys pressed in that time wait for the
