@@ -555,6 +555,11 @@ mod tests {
         assert_eq!(style_after("\x1b[44m"), background);
         assert_eq!(style_after("\x1b[48;5;4m"), background);
         assert_eq!(style_after("\x1b[104;44m"), background);
+        let bright_background = ContentStyle {
+            background_color: Some(Color::AnsiValue(12)),
+            ..ContentStyle::default()
+        };
+        assert_eq!(style_after("\x1b[104m"), bright_background);
         assert_eq!(style_after("\x1b[31;44;39;49m"), ContentStyle::default());
     }
 

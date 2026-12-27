@@ -1,0 +1,8 @@
+# Each pattern matches the names that `cargo mutants --list` prints. Leave out
+# line numbers, which move.
+exclude_re = [
+    # Equivalent: this only stops the parser early. Once the pane is full,
+    # `end_line` adds no lines and `clip` drops the unfinished row, so parsing
+    # on takes time but can't change the result.
+    'replace <impl vte::Perform for Screen>::terminated -> bool with false$',
+]

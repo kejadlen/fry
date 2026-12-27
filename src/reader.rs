@@ -30,8 +30,8 @@ use crate::candidate::Splitter;
 
 /// How long a batch waits for more records after its first ones.
 const BATCH_WINDOW: Duration = Duration::from_millis(10);
-/// The most input taken by one read.
-const BUFFER_SIZE: usize = 64 * 1024;
+/// The most input taken by one read, 64 KiB. This affects only speed.
+const BUFFER_SIZE: usize = 65_536;
 /// How far reading may run ahead of batching, and batching ahead of the caller,
 /// before it waits.
 const CHANNEL_CAPACITY: usize = 16;

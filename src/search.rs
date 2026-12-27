@@ -20,8 +20,8 @@ use crate::parallel;
 /// and few enough that a search stops within milliseconds.
 const BLOCK: usize = 2048;
 /// Large enough that gathering hits from every run is cheap next to sorting
-/// them.
-const RANGE: usize = 16 * 1024;
+/// them. This affects only speed.
+const RANGE: usize = 16_384;
 /// How far apart the hits are that [`combine`] samples from a run.
 const SAMPLE_EVERY: usize = 64;
 
@@ -645,7 +645,8 @@ mod tests {
     #[test]
     fn a_large_search_is_the_same_on_any_number_of_threads() {
         // Enough hits for several ranges, and few enough scores for many ties.
-        let labels: Vec<Vec<u8>> = (0..5 * RANGE)
+        // The count doesn't come from `RANGE`, or a bad one could hide itself.
+        let labels: Vec<Vec<u8>> = (0..80_000)
             .map(|id| format!("{}a{}", "-".repeat(id % 7), id % 1000).into_bytes())
             .collect();
         let chunks = [chunk(&labels.iter().map(Vec::as_slice).collect::<Vec<_>>())];

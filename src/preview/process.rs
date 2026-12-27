@@ -19,7 +19,8 @@ use tokio::net::unix::pipe;
 /// more than the pane can show.
 const OUTPUT_LIMIT: usize = 1 << 20;
 
-const CHUNK: usize = 8 * 1024;
+/// The most output taken by one read, 8 KiB. This affects only speed.
+const CHUNK: usize = 8_192;
 
 /// A started preview command. Dropping it kills the command's processes.
 pub(crate) struct Running {
@@ -119,10 +120,15 @@ fn kill_tree(leader: Pid) {
     let _ = rustix::process::kill_process_group(leader, Signal::STOP);
     let mut tree = HashSet::from([leader]);
     loop {
+        // A mistake here could kill everything the user is running, so two
+        // steps each look for the parent in the tree: the listing's, then a
+        // fresh one just before the signal.
         let children: Vec<Pid> = processes()
             .into_iter()
-            .filter(|(pid, parent)| tree.contains(parent) && !tree.contains(pid))
+            .filter(|(_, parent)| tree.contains(parent))
             .map(|(pid, _)| pid)
+            .filter(|pid| !tree.contains(pid))
+            .filter(|&pid| is_child(pid, &tree, parent_of))
             .collect();
         if children.is_empty() {
             break;
@@ -139,6 +145,11 @@ fn kill_tree(leader: Pid) {
     }
 }
 
+/// Whether the parent that `parent_of` finds for `pid` is in `tree`.
+fn is_child(pid: Pid, tree: &HashSet<Pid>, parent_of: impl Fn(Pid) -> Option<Pid>) -> bool {
+    parent_of(pid).is_some_and(|parent| tree.contains(&parent))
+}
+
 /// Every process and its parent, or nothing without a Linux `/proc`.
 fn processes() -> Vec<(Pid, Pid)> {
     let Ok(entries) = fs_err::read_dir("/proc") else {
@@ -146,11 +157,15 @@ fn processes() -> Vec<(Pid, Pid)> {
     };
     entries
         .filter_map(|entry| {
-            let pid = entry.ok()?.file_name().to_str()?.parse().ok()?;
-            let stat = fs_err::read(format!("/proc/{pid}/stat")).ok()?;
-            Some((Pid::from_raw(pid)?, parent(&stat)?))
+            let pid = Pid::from_raw(entry.ok()?.file_name().to_str()?.parse().ok()?)?;
+            Some((pid, parent_of(pid)?))
         })
         .collect()
+}
+
+/// The current parent of `pid`, read from Linux's `/proc`.
+fn parent_of(pid: Pid) -> Option<Pid> {
+    parent(&fs_err::read(format!("/proc/{}/stat", pid.as_raw_nonzero())).ok()?)
 }
 
 /// The parent in a `/proc/<pid>/stat` line, `pid (name) state ppid ...`, where
@@ -163,4 +178,34 @@ fn parent(stat: &[u8]) -> Option<Pid> {
         .nth(1)?;
 
     Pid::from_raw(std::str::from_utf8(field).ok()?.parse().ok()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pid(raw: i32) -> Pid {
+        Pid::from_raw(raw).unwrap()
+    }
+
+    /// The processes are made up and nothing here sends signals, so this stays
+    /// safe to run however the code under test is broken.
+    #[test]
+    fn only_children_of_the_tree_pass_the_check_before_a_signal() {
+        let tree = HashSet::from([pid(10), pid(11)]);
+        let parent_of = |of: Pid| match of.as_raw_nonzero().get() {
+            10 | 30 => Some(pid(2)),
+            11 | 20 => Some(pid(10)),
+            21 => Some(pid(11)),
+            31 => Some(pid(20)),
+            _ => None,
+        };
+
+        let passing: Vec<i32> = [2, 20, 21, 30, 31, 40]
+            .into_iter()
+            .filter(|&raw| is_child(pid(raw), &tree, parent_of))
+            .collect();
+
+        assert_eq!(passing, [20, 21]);
+    }
 }
