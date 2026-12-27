@@ -49,8 +49,8 @@ search was split.
 
 Until a new query's first result arrives, the list still shows the old
 query's hits. Movement and accept keys pressed in that time wait for the
-result, so typing a query and pressing Enter at once accepts that query's
-best match.
+result, so typing a query and pressing Enter at once accepts the first match
+in that query's list.
 
 The preview follows the highlight. When the highlight moves, `preview`
 waits about 30 ms in case it moves again, kills any preview still running,
