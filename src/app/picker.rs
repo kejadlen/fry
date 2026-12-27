@@ -289,8 +289,12 @@ impl Picker {
 
     /// Moves the highlight to `index`, or to the last hit if that's past it.
     fn highlight(&mut self, index: usize) {
-        self.highlighted = index.min(self.hits.len().saturating_sub(1));
-        self.moved = !self.hits.is_empty();
+        let index = index.min(self.hits.len().saturating_sub(1));
+        // A key with nowhere to go, such as Up at the top, moves nothing.
+        if index != self.highlighted {
+            self.highlighted = index;
+            self.moved = true;
+        }
     }
 
     fn accept(&self, key: AcceptKey) -> Outcome {
@@ -414,6 +418,22 @@ mod tests {
         act(&mut picker, Action::Down);
         add(&mut picker, &["ab"]);
         assert_eq!(list(&mut picker), ["ab", "xab", ">xaxb"]);
+    }
+
+    #[test]
+    fn a_key_with_nowhere_to_go_leaves_the_highlight_following() {
+        let mut picker = picker(Options {
+            query: "ab".into(),
+            ..Options::default()
+        });
+        add(&mut picker, &["xaxb"]);
+
+        for action in [Action::Up, Action::Down, Action::PageUp, Action::PageDown] {
+            act(&mut picker, action);
+        }
+        add(&mut picker, &["xab"]);
+
+        assert_eq!(list(&mut picker), [">xab", "xaxb"]);
     }
 
     #[test]

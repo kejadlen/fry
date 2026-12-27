@@ -2,6 +2,7 @@ mod cli;
 
 use std::io;
 use std::io::Write as _;
+use std::panic;
 use std::process::ExitCode;
 
 use clap::Parser as _;
@@ -13,7 +14,8 @@ use tracing_subscriber::EnvFilter;
 
 // `docs/reference.md` lists the exit statuses.
 const EXIT_NO_MATCH: u8 = 1;
-/// The exit status for every error. clap uses it for usage errors too.
+/// The exit status for every error, panics included. clap uses it for usage
+/// errors too.
 const EXIT_ERROR: u8 = 2;
 const EXIT_ABORTED: u8 = 130;
 
@@ -27,9 +29,18 @@ fn main() -> ExitCode {
     // Exits by itself for --help (0) and usage errors (2).
     let cli = cli::Cli::parse();
 
+    // A panic unwinds to here, restoring the terminal and killing the preview
+    // on the way. The panic hook has already printed it, and left to itself it
+    // would exit 101.
+    let result = panic::catch_unwind(|| run(cli));
+    let Ok(result) = result else {
+        return ExitCode::from(EXIT_ERROR);
+    };
+
     // `miette::Result` from `main` would exit 1, which means "no match".
-    run(cli).unwrap_or_else(|report| {
-        eprintln!("{report:?}");
+    result.unwrap_or_else(|report| {
+        // Unlike `eprintln!`, this doesn't panic if stderr is gone.
+        let _ = writeln!(io::stderr(), "{report:?}");
         ExitCode::from(EXIT_ERROR)
     })
 }

@@ -12,8 +12,8 @@ pickers, and leaves out the rest of fzf's and fzy's interfaces.
 
 ## Status
 
-fry is in design. The interface and architecture are agreed, and no code
-exists yet.
+fry is implemented as the [reference](docs/reference.md) describes. To install
+it, run `just install`.
 
 ## Example
 

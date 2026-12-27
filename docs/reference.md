@@ -55,8 +55,8 @@ Each output record ends with the input delimiter: a newline, or NUL with
 | Status | Meaning |
 |---|---|
 | 0 | A record was accepted. |
-| 1 | Enter was pressed with no matches. Nothing is written. |
-| 2 | An error occurred, such as an invalid option, a terminal on stdin, or no `/dev/tty`. |
+| 1 | Enter or an `--accept` key was pressed with no matches. Nothing is written. |
+| 2 | An error occurred, such as an invalid option, a terminal on stdin, or no `/dev/tty`. A crash (panic) counts as an error. |
 | 130 | The user aborted, or fry received SIGHUP, SIGINT, or SIGTERM. |
 
 ## Keys
