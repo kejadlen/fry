@@ -177,8 +177,7 @@ impl Row {
                 continue;
             }
 
-            let sum: usize = cluster.chars().filter_map(|c| c.width()).sum();
-            let cells = sum.max(cluster.width());
+            let cells = cluster_cells(cluster);
             if cells > room {
                 break;
             }
@@ -191,6 +190,12 @@ impl Row {
 
         line
     }
+}
+
+/// The cells a grapheme cluster takes, erring large where terminals disagree.
+pub(crate) fn cluster_cells(cluster: &str) -> usize {
+    let sum: usize = cluster.chars().filter_map(|c| c.width()).sum();
+    sum.max(cluster.width())
 }
 
 impl Line {

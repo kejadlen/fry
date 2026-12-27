@@ -70,7 +70,8 @@ Each output record ends with the input delimiter: a newline, or NUL with
 | Accept | Enter, and each `--accept` key |
 | Abort | Esc, Ctrl-C, Ctrl-G |
 
-Keys aren't configurable.
+Keys aren't configurable. Ctrl-H also deletes a character, since some
+terminals send it for Backspace, unless `--accept` lists it.
 
 ## Layout
 
