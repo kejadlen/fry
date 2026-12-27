@@ -19,7 +19,7 @@ fry reads records from stdin and draws its interface full-screen on
 | `-e`, `--exact` | Match the query as a substring instead of fuzzily. |
 | `--order <rank\|input>` | `rank` (default) sorts matches by score. `input` keeps them in input order. |
 | `--header <TEXT>` | Show `TEXT` on a line above the prompt. |
-| `--preview <CMD>` | Run `sh -c CMD` for the highlighted record and show its output beside the list. Each `{}` in `CMD` becomes the record's value, shell-quoted. |
+| `--preview <CMD>` | Run `sh -c CMD` for the highlighted record and show its output beside the list. Each `{}` in `CMD` becomes the record's value, shell-quoted, so don't put quotes around `{}`. |
 | `--accept <KEYS>` | Extra keys that accept the highlighted record, comma-separated, such as `ctrl-y,ctrl-o`. |
 
 ### Accept keys
