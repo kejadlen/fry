@@ -89,5 +89,8 @@ Matching compares bytes and ignores ASCII case.
 With `--order rank`, matches are sorted by fzy's score, highest first. An
 empty query matches every record and keeps input order.
 
+As in fzy, fuzzy mode neither scores nor highlights a label over 1024 bytes.
+It still matches, and ranks below the scored matches.
+
 Values are output byte for byte. Labels that aren't valid UTF-8 are
 displayed with replacement characters.
