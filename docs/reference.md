@@ -22,6 +22,21 @@ fry reads records from stdin and draws its interface full-screen on
 | `--preview <CMD>` | Run `sh -c CMD` for the highlighted record and show its output beside the list. Each `{}` in `CMD` becomes the record's value, shell-quoted. |
 | `--accept <KEYS>` | Extra keys that accept the highlighted record, comma-separated, such as `ctrl-y,ctrl-o`. |
 
+### Accept keys
+
+`--accept` takes the following names, in lowercase, with no spaces around the
+commas:
+
+- `enter`, `alt-enter`, `tab`, `shift-tab`
+- `left`, `right`, `home`, `end`, `insert`, `delete`
+- `ctrl-` and one of `a b d e f h l o q r s t v x y z`
+- `alt-` and a letter or digit
+- `f1` to `f12`
+
+`enter` accepts whether or not it is listed. A [built-in key](#keys) other than
+`enter` is an error, as are `ctrl-i` and `ctrl-m`, which terminals send as Tab
+and Enter.
+
 ## Output
 
 Each output record ends with the input delimiter: a newline, or NUL with

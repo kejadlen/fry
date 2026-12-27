@@ -3,10 +3,42 @@ name = "fry"
 version = "0.1.0"
 edition = "2024"
 
+[[bin]]
+name = "fry"
+path = "src/bin/fry/main.rs"
+
 [dependencies]
+# cli (the binary)
+clap = { version = "*", features = ["derive"] }
+tracing = "*"
+tracing-subscriber = { version = "*", features = ["env-filter"] }
+
+# errors and files
+fs-err = { version = "*", features = ["tokio"] }
+miette = { version = "*", features = ["fancy"] }
+thiserror = "*"
+
+# app, reader, search, preview
+tokio = { version = "*", features = ["full"] }
+# candidate, matcher
+memchr = "*"
+# preview: signalling process groups
+rustix = { version = "*", features = ["process"] }
+# ansi, ui
+crossterm = { version = "*", features = ["event-stream", "use-dev-tty"] }
+futures-util = "*"
+unicode-segmentation = "*"
+unicode-width = "*"
+vte = "*"
 
 [dev-dependencies]
+assert_cmd = "*"
 hegeltest = "*"
+predicates = "*"
+tempfile = "*"
+# pseudo-terminal tests
+rustix = { version = "*", features = ["process", "pty", "stdio", "termios"] }
+vt100 = "*"
 
 [lints.clippy]
 self_named_module_files = "warn"
