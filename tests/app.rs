@@ -938,6 +938,9 @@ impl Drop for Fry {
         // Terminated rather than killed, so that it kills its preview.
         if self.child.try_wait().is_ok_and(|status| status.is_none()) {
             let _ = rustix::process::kill_process(Pid::from_child(&self.child), Signal::TERM);
+            // On macOS, a process that controls a terminal can't finish exiting
+            // until its output is read or the terminal is closed.
+            self.master = None;
             let _ = self.child.wait();
         }
     }

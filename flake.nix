@@ -26,6 +26,8 @@
               pkgs.cargo-mutants
               # hegeltest runs its engine through uv.
               pkgs.uv
+              # Audits the workflows in CI.
+              pkgs.zizmor
             ];
 
             # There is no rustup llvm-tools component here, so bin/coverage

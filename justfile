@@ -12,13 +12,22 @@ clippy:
 coverage:
     ./bin/coverage
 
-mutants:
+# How many mutants to test at once.
+mutants_jobs := "4"
+
+# Passes any arguments on to cargo-mutants.
+mutants *args:
     #!/usr/bin/env bash
     set -uo pipefail
-    cargo mutants --timeout-multiplier 3 -j4
+    cargo mutants --timeout-multiplier 3 -j{{ mutants_jobs }} {{ args }}
     rc=$?
-    # 0 = all caught, 3 = timeouts (infinite loops from mutants, still caught).
-    if [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ]; then
+    # 3 = timeouts (infinite loops from mutants, still caught). cargo-mutants
+    # returns it even when other mutants were missed, which is otherwise 2, so
+    # check for those too.
+    if [ "$rc" -eq 3 ]; then
+        if [ -s mutants.out/missed.txt ]; then
+            exit 2
+        fi
         exit 0
     fi
     exit "$rc"

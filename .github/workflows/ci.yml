@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  # Not pull_request_target: a fork's code runs with a read-only token and no
+  # secrets.
+  pull_request:
+
+permissions: {}
+
+# A new push to a pull request cancels its earlier run. Each push to main gets a
+# group of its own, or its quick jobs would queue behind the last push's
+# mutation tests.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/determinate-nix-action@d7938fe2aac02e4b32c5bbe01c7d508b2479ecdb # v3.26.0
+      - run: nix develop --command cargo fmt --all --check
+      # The coverage gate runs the whole test suite.
+      - run: nix develop --command just clippy coverage
+
+  # Coverage is only measured on Linux, since the preview reads /proc there.
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/determinate-nix-action@d7938fe2aac02e4b32c5bbe01c7d508b2479ecdb # v3.26.0
+      - run: nix develop --command cargo test --workspace --locked --no-fail-fast
+
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read # checkout.
+    strategy:
+      # Every shard's survivors are worth seeing.
+      fail-fast: false
+      matrix:
+        # To change how many shards there are, change only this list.
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/determinate-nix-action@d7938fe2aac02e4b32c5bbe01c7d508b2479ecdb # v3.26.0
+        with:
+          # Leaves the run's summary page to the surviving mutants.
+          summarize: false
+      - name: Test mutants
+        env:
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: nix develop --command just mutants_jobs=2 mutants --shard "$SHARD"
+      # The run's summary page shows every shard's list.
+      - name: List surviving mutants
+        if: always()
+        run: |
+          if [ -s mutants.out/missed.txt ]; then
+            {
+              echo "### Surviving mutants"
+              echo '```'
+              cat mutants.out/missed.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # Each mutant's diff and test output.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: mutants-${{ matrix.shard }}
+          path: mutants.out
+
+  zizmor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read # checkout.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: DeterminateSystems/determinate-nix-action@d7938fe2aac02e4b32c5bbe01c7d508b2479ecdb # v3.26.0
+      - run: nix develop --command zizmor .github
