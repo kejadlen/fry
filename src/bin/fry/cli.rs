@@ -7,12 +7,15 @@ use fry::search::Order;
 use fry::ui::AcceptKeyError;
 use fry::ui::parse_accept_keys;
 
+/// Set by `build.rs`.
+const VERSION: &str = env!("FRY_VERSION");
+
 /// A fuzzy finder. Reads records from stdin, draws on /dev/tty, and writes the
 /// accepted record to stdout.
 #[derive(Debug, Parser)]
 // A repeated option overrides the earlier one, so a shell alias's defaults can
 // be overridden.
-#[command(name = "fry", args_override_self = true)]
+#[command(name = "fry", version = VERSION, args_override_self = true)]
 pub struct Cli {
     /// Start with TEXT as the query
     #[arg(
@@ -92,6 +95,7 @@ enum OrderArg {
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
+    use clap::error::ErrorKind;
     use fry::ui::AcceptKey;
 
     use super::*;
@@ -153,6 +157,17 @@ mod tests {
 
         assert_eq!(options(&["-q", "q", "-0", "-k", "-e"]), expected);
         assert_eq!(options(&["-0keqq"]), expected);
+    }
+
+    #[test]
+    fn version() {
+        for flag in ["--version", "-V"] {
+            let printed = Cli::try_parse_from(["fry", flag]).unwrap_err();
+
+            assert_eq!(printed.kind(), ErrorKind::DisplayVersion);
+            assert_eq!(printed.exit_code(), 0);
+            assert_eq!(printed.to_string(), format!("fry {VERSION}\n"));
+        }
     }
 
     #[test]

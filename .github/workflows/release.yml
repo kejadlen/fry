@@ -1,0 +1,114 @@
+name: Release
+
+# Only ci.yml calls this, once its checks pass on a push to main. There's no
+# workflow_dispatch, which could release a commit that CI hasn't tested. To retry
+# a failed release, re-run the CI run's failed jobs.
+on:
+  workflow_call:
+
+permissions: {}
+
+# In a called workflow, GITHUB_SHA is still the commit that the caller tested.
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # One job stamps the time so that every build agrees on it.
+      - name: Calculate version
+        id: version
+        run: echo "version=$(date -u +%Y-%m-%d-%H%M)+${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runs-on: macos-latest
+          # musl links statically, so the binary doesn't need a particular libc.
+          - target: x86_64-unknown-linux-musl
+            runs-on: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            runs-on: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 30
+    permissions:
+      contents: read # checkout.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Builds with the runner's own Rust: a binary from the nix shell would
+      # link to libraries in /nix/store on macOS.
+      - name: Build
+        env:
+          TARGET: ${{ matrix.target }}
+          FRY_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          rustup target add "$TARGET"
+          cargo build --release --locked --target "$TARGET"
+      # LICENSE is fry's. licenses/ has fzy's notice, which its license requires
+      # with every copy of the port in src/matcher.rs.
+      - name: Archive
+        env:
+          TARGET: ${{ matrix.target }}
+        run: tar -czf "fry-$TARGET.tar.gz" LICENSE licenses -C "target/$TARGET/release" fry
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fry-${{ matrix.target }}
+          path: fry-${{ matrix.target }}.tar.gz
+          if-no-files-found: error
+
+  # A job of its own, so that a failed build leaves no partial release.
+  publish:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the release and its tag.
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          # The mutation tests upload artifacts to the same run.
+          pattern: fry-*
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          # GitHub marks each new release as the latest. After two quick pushes,
+          # the older commit's release can finish last, and mustn't take over.
+          latest=true
+          if released=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .target_commitish) &&
+            status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$released...$GITHUB_SHA" --jq .status) &&
+            [ "$status" = behind ]; then
+            latest=false
+          fi
+          gh release create "v$VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "v$VERSION" \
+            --generate-notes \
+            --latest="$latest" \
+            --target "$GITHUB_SHA" \
+            fry-*.tar.gz
+
+  # Adds the DotSlash file, which needs the published archives' URLs.
+  dotslash:
+    needs: [version, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # upload the file to the release.
+    steps:
+      # Reads its config from the repository at GITHUB_SHA, so there's no
+      # checkout.
+      - uses: facebook/dotslash-publish-release@9c9ec027515c34db9282a09a25a9cab5880b2c52 # v2
+        with:
+          config: .github/dotslash-config.json
+          tag: v${{ needs.version.outputs.version }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

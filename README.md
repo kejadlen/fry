@@ -12,8 +12,37 @@ pickers, and leaves out the rest of fzf's and fzy's interfaces.
 
 ## Status
 
-fry is implemented as the [reference](docs/reference.md) describes. To install
-it, run `just install`.
+fry is implemented as the [reference](docs/reference.md) describes.
+
+## Install
+
+Each [release] has builds for macOS on Apple silicon, and for Linux on x86-64
+and ARM64. Install one in either of the following ways:
+
+- With [DotSlash], download the release's `fry` file. It fetches the build for
+  your machine the first time it runs:
+
+  ```sh
+  curl -fL -o ~/.local/bin/fry https://github.com/kejadlen/fry/releases/latest/download/fry
+  chmod +x ~/.local/bin/fry
+  ```
+
+- Without DotSlash, extract `fry` from the archive for your machine. For
+  example, on macOS:
+
+  ```sh
+  curl -fL https://github.com/kejadlen/fry/releases/latest/download/fry-aarch64-apple-darwin.tar.gz |
+    tar -xzf - -C ~/.local/bin fry
+  ```
+
+  The Linux archives are `fry-x86_64-unknown-linux-musl.tar.gz` and
+  `fry-aarch64-unknown-linux-musl.tar.gz`.
+
+To update, download it again. To install from a checkout instead, run
+`just install`.
+
+[release]: https://github.com/kejadlen/fry/releases
+[DotSlash]: https://dotslash-cli.com
 
 ## Example
 
@@ -34,7 +63,9 @@ terminal, such as a Rex float.
   between them.
 - [Decisions](docs/adr/README.md): why fry is shaped the way it is.
 
-## Credits
+## License and credits
 
-fry's matcher ports fzy's algorithm. fzy is MIT-licensed, copyright 2014
-John Hawthorn.
+fry is under the [MIT license](LICENSE).
+
+fry's matcher ports fzy's algorithm. fzy is also MIT-licensed, copyright
+2014 John Hawthorn, and its [notice](licenses/fzy.txt) comes with each release.

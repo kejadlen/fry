@@ -24,6 +24,7 @@ exits with status 2.
 | `--header <TEXT>` | Show `TEXT` on a line above the prompt. |
 | `--preview <CMD>` | Run `sh -c CMD` for the highlighted record and show its output beside the list. Each `{}` in `CMD` becomes the record's value, shell-quoted, so don't put quotes around `{}`. |
 | `--accept <KEYS>` | Extra keys that accept the highlighted record, comma-separated, such as `ctrl-y,ctrl-o`. |
+| `-V`, `--version` | Print fry's [version](#version) and exit. |
 
 ### Accept keys
 
@@ -40,6 +41,16 @@ commas:
 `enter` is an error, as are `ctrl-i` and `ctrl-m`, which terminals send as Tab
 and Enter.
 
+### Version
+
+`--version` prints `fry` and the version, which is the UTC time of the build
+and what it was built from:
+
+| Build | Version |
+|---|---|
+| Release | `YYYY-MM-DD-HHMM+SHA`, with the commit's short SHA. |
+| Local | `YYYY-MM-DD-HHMM+CHANGE-dev`, with the jj change ID, or `unknown` without jj or a jj repository. |
+
 ## Output
 
 Each output record ends with the input delimiter: a newline, or NUL with
@@ -54,7 +65,7 @@ Each output record ends with the input delimiter: a newline, or NUL with
 
 | Status | Meaning |
 |---|---|
-| 0 | A record was accepted. |
+| 0 | A record was accepted, or `--version` printed the version. |
 | 1 | Enter or an `--accept` key was pressed with no matches. Nothing is written. |
 | 2 | An error occurred, such as an invalid option, a terminal on stdin, or no `/dev/tty`. A crash (panic) counts as an error. |
 | 130 | The user aborted, or fry received SIGHUP, SIGINT, or SIGTERM. |

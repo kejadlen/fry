@@ -97,3 +97,12 @@ jobs:
           persist-credentials: false
       - uses: DeterminateSystems/determinate-nix-action@d7938fe2aac02e4b32c5bbe01c7d508b2479ecdb # v3.26.0
       - run: nix develop --command zizmor .github
+
+  # Doesn't wait for the mutation tests, which are slow. The run's concurrency
+  # group is its own on main, so a later push can't cancel this.
+  release:
+    needs: [check, macos, zizmor]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write # create the release.
+    uses: $/.github/workflows/release.yml
