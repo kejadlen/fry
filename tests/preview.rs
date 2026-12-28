@@ -258,13 +258,16 @@ fn stopping_kills_the_preview_and_allows_showing_it_again() {
 }
 
 #[test]
-fn dropping_kills_the_preview() {
+fn dropping_kills_the_preview_before_returning() {
     let processes = Processes::new();
     let (preview, _output) = Preview::new(lingering_tree(&processes)).unwrap();
     preview.show(1, b"tree");
     let pids = processes.wait_for(3);
 
     drop(preview);
+    // Dropping waits for the shell, which recorded itself first. The rest die
+    // from the same signals, but nothing waits for them.
+    assert!(!is_alive(*pids.first().unwrap()), "drop didn't wait");
 
     wait_until_dead(&pids);
 }
