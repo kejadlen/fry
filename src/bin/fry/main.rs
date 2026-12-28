@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use clap::Parser as _;
 use fry::app;
 use fry::app::Outcome;
+use fry::frecency;
 use miette::IntoDiagnostic as _;
 use miette::WrapErr as _;
 use tracing_subscriber::EnvFilter;
@@ -50,11 +51,18 @@ async fn run(cli: cli::Cli) -> miette::Result<ExitCode> {
     let options = cli.into_options()?;
     tracing::debug!(?options, "parsed options");
 
+    let remember = options.frecency.is_some();
+
     Ok(match app::run(options).await? {
-        Outcome::Accepted(output) => {
+        Outcome::Accepted { output, value } => {
             write(&output)
                 .into_diagnostic()
                 .wrap_err("failed to write the accepted record")?;
+            // The caller has its record, so failing to save is only a warning.
+            if remember && let Err(error) = frecency::save(&value) {
+                let report = miette::Report::new(error).wrap_err("the pick wasn't remembered");
+                let _ = writeln!(io::stderr(), "{report:?}");
+            }
             ExitCode::SUCCESS
         }
         Outcome::NoMatch => ExitCode::from(EXIT_NO_MATCH),

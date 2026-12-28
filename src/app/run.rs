@@ -18,6 +18,7 @@ use crate::app::picker::Picker;
 use crate::app::picker::Step;
 use crate::candidate::Splitter;
 use crate::candidate::delimiter;
+use crate::frecency;
 use crate::preview;
 use crate::preview::Preview;
 use crate::reader;
@@ -73,6 +74,10 @@ pub enum RunError {
 
     #[error(transparent)]
     #[diagnostic(transparent)]
+    Frecency(#[from] frecency::StoreError),
+
+    #[error(transparent)]
+    #[diagnostic(transparent)]
     Preview(#[from] preview::StartError),
 
     /// Its panic message has already been printed.
@@ -82,6 +87,7 @@ pub enum RunError {
 }
 
 async fn pick(options: Options, signals: &mut Signals) -> Result<Outcome, RunError> {
+    let boosts = options.frecency.map(frecency::load).transpose()?;
     let started = options.preview.as_deref().map(Preview::new).transpose()?;
     let (preview, mut output) = started.unzip();
     // Declared after the preview, so it's restored before waiting for the
@@ -90,7 +96,8 @@ async fn pick(options: Options, signals: &mut Signals) -> Result<Outcome, RunErr
     // Before asking for the size, so that no resize goes unnoticed.
     let mut actions = terminal.actions(options.accept.clone())?;
 
-    let splitter = Splitter::new(delimiter(options.read0), options.keyed);
+    let splitter = Splitter::new(delimiter(options.read0), options.keyed)
+        .with_boosts(boosts.unwrap_or_default());
     let mut input = Some(reader::spawn(io::stdin(), splitter));
     let (requests, mut responses) = options.search().spawn();
     let mut picker = Picker::new(options, terminal.size()?);

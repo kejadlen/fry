@@ -24,8 +24,13 @@ use crate::ui::View;
 /// How fry ended without an error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// A record was accepted. This is the output to write, delimiters included.
-    Accepted(Vec<u8>),
+    /// A record was accepted.
+    Accepted {
+        /// What to write, delimiters included.
+        output: Vec<u8>,
+        /// The record's value.
+        value: Vec<u8>,
+    },
     /// The user accepted when nothing matched.
     NoMatch,
     /// The user aborted, or a signal asked fry to exit.
@@ -312,7 +317,10 @@ impl Picker {
         output.extend(candidate.value());
         output.push(delimiter);
 
-        Outcome::Accepted(output)
+        Outcome::Accepted {
+            output,
+            value: candidate.value().to_vec(),
+        }
     }
 }
 
@@ -384,7 +392,10 @@ mod tests {
     }
 
     fn accepted(output: &str) -> Outcome {
-        Outcome::Accepted(output.into())
+        Outcome::Accepted {
+            output: output.into(),
+            value: output.trim_end().into(),
+        }
     }
 
     /// The list on screen, with `>` before the highlighted record.
@@ -592,7 +603,10 @@ mod tests {
 
             assert_eq!(
                 finish(&mut picker, Action::Accept(key)),
-                Outcome::Accepted(expected.to_vec())
+                Outcome::Accepted {
+                    output: expected.to_vec(),
+                    value: b"value\xff".to_vec(),
+                }
             );
         }
     }

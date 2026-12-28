@@ -16,7 +16,9 @@ use std::io::Seek as _;
 use std::io::Write as _;
 use std::num::NonZeroU16;
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::process::CommandExt as _;
+use std::path::Path;
 use std::process::Child;
 use std::process::ChildStdin;
 use std::process::Command;
@@ -35,6 +37,7 @@ use rustix::process::Signal;
 use rustix::pty::OpenptFlags;
 use rustix::termios::LocalModes;
 use rustix::termios::Winsize;
+use tempfile::TempDir;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -730,6 +733,172 @@ fn an_error_that_cannot_be_reported_still_exits_2() {
     let output = output(&mut command);
 
     assert_eq!(output.status.code(), Some(2), "{}", output.status);
+}
+
+/// Runs fry in `directory`, with its state in `state`, and accepts the first
+/// record once the screen shows `shown`.
+fn pick(state: &Path, directory: &Path, args: &[&str], shown: &str) -> Exit {
+    let mut fry = Fry::spawn_with(args, |command, _| {
+        command.env("XDG_STATE_HOME", state).current_dir(directory);
+    });
+    fry.send(b"1\tone\n2\ttwo\n3\tthree");
+    fry.stdin = None;
+    fry.wait_for(shown, |screen| screen.contains(shown));
+    fry.type_keys(b"\r");
+
+    fry.finish()
+}
+
+#[test]
+fn frecency_remembers_picks_by_directory() {
+    let [state, here, there] = [(); 3].map(|()| tempfile::tempdir().unwrap());
+    let state = state.path().join("new");
+    let accepts = |directory: &TempDir, args: &[&str], shown, output: &[u8]| {
+        let exit = pick(&state, directory.path(), &[&["-k"], args].concat(), shown);
+        assert_eq!(exit.code, Some(0), "{args:?}: {}", exit.screen);
+        assert_eq!(exit.stdout, output, "{args:?}");
+        exit.assert_restored();
+    };
+    let cwd = ["--frecency", "cwd"];
+    let all = ["--frecency", "all"];
+    let unpicked = "▌ one\n  two\n  three";
+
+    // Without the option, nothing is remembered or even created.
+    accepts(&here, &["-q", "tw"], "▌ two", b"2\n");
+    assert!(!state.exists());
+
+    accepts(
+        &here,
+        &[&cwd[..], &["-q", "thr"]].concat(),
+        "▌ three",
+        b"3\n",
+    );
+    let mode = fs_err::metadata(state.join("fry")).unwrap().permissions();
+    assert_eq!(mode.mode() & 0o777, 0o700);
+
+    // The last record has no delimiter, and is boosted all the same.
+    accepts(&here, &cwd, "▌ three\n  one\n  two", b"3\n");
+    // Two picks of "three" beat the shorter "two".
+    accepts(
+        &here,
+        &[&all[..], &["-q", "t"]].concat(),
+        "▌ three\n  two",
+        b"3\n",
+    );
+    accepts(&there, &all, "▌ three\n  one\n  two", b"3\n");
+    accepts(&here, &[], unpicked, b"1\n");
+    accepts(
+        &here,
+        &[&all[..], &["--order", "input"]].concat(),
+        unpicked,
+        b"1\n",
+    );
+    // Neither "three" from `here` nor "one" counts in `state`.
+    let exit = pick(&state, &state, &["-k", "--frecency", "cwd"], unpicked);
+    assert_eq!(exit.stdout, b"1\n");
+}
+
+#[test]
+fn aborting_and_accepting_nothing_remember_nothing() {
+    let state = tempfile::tempdir().unwrap();
+    for (keys, code) in [(b"\x1b".as_slice(), 130), (b"zz\r", 1)] {
+        let mut fry = Fry::spawn_with(&["--frecency", "all"], |command, _| {
+            command.env("XDG_STATE_HOME", state.path());
+        });
+        fry.send(b"one\ntwo\n");
+        fry.wait_for("the records", |screen| screen.contains("▌ one\n  two"));
+        fry.type_keys(b"\x0e");
+        fry.wait_for("the highlight", |screen| screen.contains("▌ two"));
+        fry.type_keys(keys);
+        assert_eq!(fry.finish().code, Some(code));
+    }
+
+    let database = rusqlite::Connection::open(state.path().join("fry/frecency.db")).unwrap();
+    let picks: i64 = database
+        .query_row("SELECT count(*) FROM picks", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(picks, 0);
+}
+
+#[test]
+fn frecency_falls_back_to_the_home_directory() {
+    let home = tempfile::tempdir().unwrap();
+    let mut fry = Fry::spawn_with(&["--frecency", "all"], |command, _| {
+        command.env("HOME", home.path()).env("XDG_STATE_HOME", "");
+    });
+
+    fry.wait_for("the prompt", |screen| screen.starts_with('>'));
+
+    let database = home.path().join(".local/state/fry/frecency.db");
+    assert!(database.exists());
+}
+
+#[test]
+fn frecency_without_a_home_directory_is_an_error() {
+    let state = tempfile::tempdir().unwrap();
+    for home in [None, Some("")] {
+        let exit = Fry::spawn_with(&["--frecency", "all"], |command, _| {
+            command.env("XDG_STATE_HOME", state.path());
+            match home {
+                Some(home) => command.env("HOME", home),
+                None => command.env_remove("HOME"),
+            };
+        })
+        .finish();
+
+        assert_eq!(exit.code, Some(2), "{home:?}: {}", exit.screen);
+        assert!(exit.screen.contains("HOME isn't set"), "{}", exit.screen);
+        exit.assert_restored();
+    }
+}
+
+#[test]
+fn an_unusable_frecency_database_is_an_error() {
+    let state = tempfile::tempdir().unwrap();
+    let file = state.path().join("file");
+    fs_err::write(&file, "").unwrap();
+    fs_err::create_dir_all(state.path().join("corrupt/fry")).unwrap();
+    fs_err::write(
+        state.path().join("corrupt/fry/frecency.db"),
+        "not a database".repeat(100),
+    )
+    .unwrap();
+    let cases = [
+        (file, "failed to create"),
+        (state.path().join("corrupt"), "failed to use the frecency"),
+    ];
+
+    for (state_home, message) in cases {
+        let exit = Fry::spawn_with(&["--frecency", "all"], |command, _| {
+            command.env("XDG_STATE_HOME", state_home);
+        })
+        .finish();
+
+        assert_eq!(exit.code, Some(2), "{}", exit.screen);
+        assert!(exit.screen.contains(message), "{}", exit.screen);
+        exit.assert_restored();
+    }
+}
+
+#[test]
+fn a_pick_that_cannot_be_saved_is_still_output() {
+    let state = tempfile::tempdir().unwrap();
+    let mut fry = Fry::spawn_with(&["--frecency", "all"], |command, _| {
+        command.env("XDG_STATE_HOME", state.path());
+    });
+    fry.send(b"one\n");
+    fry.wait_for("the record", |screen| screen.contains("▌ one"));
+    // Another process is writing, and doesn't finish.
+    let database = rusqlite::Connection::open(state.path().join("fry/frecency.db")).unwrap();
+    database.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+    fry.type_keys(b"\r");
+
+    let exit = fry.finish();
+    assert_eq!(exit.code, Some(0), "{}", exit.screen);
+    assert_eq!(exit.stdout, b"one\n");
+    assert!(exit.screen.contains("wasn't remembered"), "{}", exit.screen);
+    exit.assert_restored();
 }
 
 /// A preview that shows its record and process id, then runs until killed.

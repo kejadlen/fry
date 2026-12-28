@@ -15,6 +15,7 @@ fry is split into the following modules:
 | `candidate` | Splitting input into records and parsing keyed records. |
 | `search` | Turning a query, a matching mode, an order, and candidates into ordered hits. |
 | `parallel` | Splitting a search's work across threads, and stopping it early. |
+| `frecency` | Remembering picks in a database, and turning them into boosts. |
 | `reader` | Streaming stdin into batches of candidates. |
 | `preview` | Running the preview command for the highlighted record. |
 | `ansi` | Parsing color codes in preview output and clipping lines to the pane. |
@@ -31,6 +32,11 @@ candidates as `fd` or `rg` produces them, and `app` keeps them as an
 append-only list of shared chunks. A search works on a copy of that list,
 which costs one reference count per chunk. Reading never waits for a
 search, and a search never waits for reading.
+
+With `--frecency`, `app` reads past picks from the database before it opens
+the terminal, and turns them into a boost for each value. `reader` attaches
+the boost to each candidate, so a search only has to add it. After the binary
+writes an accepted record, it saves the pick.
 
 Searches are versioned. Each query change bumps a generation number, and a
 single search worker receives the query, the generation, and the chunks.

@@ -27,6 +27,9 @@ thiserror = "*"
 tokio = { version = "*", features = ["full"] }
 # candidate, matcher
 memchr = "*"
+# frecency. Bundled, so that the binary needs no system SQLite.
+rusqlite = { version = "*", features = ["bundled"] }
+xdg = "*"
 # preview: signalling process groups
 rustix = { version = "*", features = ["process"] }
 # ansi, ui

@@ -20,6 +20,8 @@ fn help_exits_0_and_lists_every_option() {
             "-e, --exact",
             "--order <ORDER>",
             "rank, input",
+            "--frecency <SCOPE>",
+            "cwd, all",
             "--header <TEXT>",
             "--preview <CMD>",
             "--accept <KEYS>",
@@ -31,11 +33,13 @@ fn help_exits_0_and_lists_every_option() {
 
 #[test]
 fn usage_errors_exit_2_and_explain_on_stderr() {
-    let cases: [(&[&str], &str); 6] = [
+    let cases: [(&[&str], &str); 8] = [
         (&["--nope"], "--nope"),
         (&["extra"], "extra"),
         (&["--query"], "--query <TEXT>"),
         (&["--order", "score"], "rank, input"),
+        (&["--frecency"], "--frecency <SCOPE>"),
+        (&["--frecency", "here"], "cwd, all"),
         (&["--accept", "ctrl-nope"], "unknown --accept key name"),
         (&["--accept", "ctrl-n"], "already moves down"),
     ];

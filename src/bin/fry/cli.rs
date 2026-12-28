@@ -3,6 +3,7 @@
 use clap::Parser;
 use clap::ValueEnum;
 use fry::app::Options;
+use fry::frecency::Scope;
 use fry::search::Order;
 use fry::ui::AcceptKeyError;
 use fry::ui::parse_accept_keys;
@@ -44,6 +45,11 @@ pub struct Cli {
     #[arg(long, value_enum, default_value_t = OrderArg::Rank)]
     order: OrderArg,
 
+    /// Remember picks, and rank records higher the more often and recently they
+    /// were picked, either in this directory (cwd) or anywhere (all)
+    #[arg(long, value_name = "SCOPE", value_enum)]
+    frecency: Option<ScopeArg>,
+
     /// Show TEXT on a line above the prompt
     #[arg(long, value_name = "TEXT", allow_hyphen_values = true)]
     header: Option<String>,
@@ -78,6 +84,10 @@ impl Cli {
                 OrderArg::Rank => Order::Rank,
                 OrderArg::Input => Order::Input,
             },
+            frecency: self.frecency.map(|scope| match scope {
+                ScopeArg::Cwd => Scope::Cwd,
+                ScopeArg::All => Scope::All,
+            }),
             header: self.header,
             preview: self.preview,
             accept,
@@ -90,6 +100,13 @@ impl Cli {
 enum OrderArg {
     Rank,
     Input,
+}
+
+/// [`Scope`] as clap reads it.
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum ScopeArg {
+    Cwd,
+    All,
 }
 
 #[cfg(test)]
@@ -122,6 +139,8 @@ mod tests {
             "--exact",
             "--order",
             "input",
+            "--frecency",
+            "cwd",
             "--header",
             "h",
             "--preview",
@@ -138,6 +157,7 @@ mod tests {
                 keyed: true,
                 exact: true,
                 order: Order::Input,
+                frecency: Some(Scope::Cwd),
                 header: Some("h".into()),
                 preview: Some("cat {}".into()),
                 accept: vec![AcceptKey::Ctrl('y'), AcceptKey::Ctrl('o')],
@@ -173,6 +193,11 @@ mod tests {
     #[test]
     fn order_rank() {
         assert_eq!(options(&["--order=rank"]).order, Order::Rank);
+    }
+
+    #[test]
+    fn frecency_all() {
+        assert_eq!(options(&["--frecency=all"]).frecency, Some(Scope::All));
     }
 
     #[test]

@@ -38,7 +38,7 @@ pub enum Mode {
 /// How matches are ordered (`--order`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Order {
-    /// Highest score first.
+    /// Highest score first, counting the candidates' boosts.
     #[default]
     Rank,
     /// The order records arrived in.
@@ -138,7 +138,7 @@ impl Search {
                 .take(split.block)
                 .zip(first_id.saturating_add(start)..)
                 .filter_map(|(candidate, id)| {
-                    let score = self.score(query, candidate.label())?;
+                    let score = self.score(query, candidate)?;
                     Some(Hit { id, score })
                 })
                 .collect();
@@ -150,8 +150,9 @@ impl Search {
         combine(&runs, split, keep_going)
     }
 
-    /// What `label` sorts by, or `None` if it doesn't match.
-    fn score(self, query: &[u8], label: &[u8]) -> Option<f64> {
+    /// What `candidate` sorts by, or `None` if it doesn't match.
+    fn score(self, query: &[u8], candidate: &Candidate) -> Option<f64> {
+        let label = candidate.label();
         let score = match self.mode {
             Mode::Fuzzy => matcher::score(query, label)?,
             Mode::Exact => {
@@ -161,7 +162,9 @@ impl Search {
         };
 
         Some(match self.order {
-            Order::Rank => score,
+            // An empty query scores negative infinity, which would hide the boost.
+            Order::Rank if query.is_empty() => candidate.boost(),
+            Order::Rank => score + candidate.boost(),
             Order::Input => f64::NEG_INFINITY,
         })
     }
@@ -419,6 +422,33 @@ mod tests {
                 assert_eq!(found(search, "", &[b"b", b"", b"a"]), [0, 1, 2]);
             }
         }
+    }
+
+    #[test]
+    fn boosts_add_to_the_score_in_rank_order() {
+        let long = [b"ab".as_slice(), &[b'-'; 1024]].concat();
+        let chunks = [[
+            (b"x/ab".as_slice(), 0.0),
+            (b"x/ab", 0.5),
+            (b"xa---b", 0.9),
+            (&long, 1.0),
+            (b"ab", 0.0),
+        ]
+        .into_iter()
+        .map(|(label, boost)| Candidate::parse(label.to_vec(), false).with_boost(boost))
+        .collect()];
+        let input = Search {
+            order: Order::Input,
+            ..RANK
+        };
+
+        // A whole match stays first, a much worse match stays behind, and a
+        // label too long to score stays last.
+        assert_eq!(ids(&RANK.hits(b"ab", 0, &chunks)), [4, 1, 0, 2, 3]);
+        // Only the boosts order an empty query's matches.
+        assert_eq!(ids(&RANK.hits(b"", 0, &chunks)), [3, 2, 1, 0, 4]);
+        assert_eq!(ids(&input.hits(b"ab", 0, &chunks)), [0, 1, 2, 3, 4]);
+        assert_eq!(ids(&input.hits(b"", 0, &chunks)), [0, 1, 2, 3, 4]);
     }
 
     #[test]

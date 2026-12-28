@@ -21,6 +21,7 @@ exits with status 2.
 | `-k`, `--keyed` | Each record is `value<TAB>label`, split on the first tab. fry matches and displays the label and outputs the value. A record without a tab is its own value and label. |
 | `-e`, `--exact` | Match the query as a substring instead of fuzzily. |
 | `--order <rank\|input>` | `rank` (default) sorts matches by score. `input` keeps them in input order. |
+| `--frecency <cwd\|all>` | Remember the accepted value, and rank records higher the more often and recently they were picked. `cwd` counts picks made in the current directory, and `all` counts picks made anywhere. See [Frecency](#frecency). |
 | `--header <TEXT>` | Show `TEXT` on a line above the prompt. |
 | `--preview <CMD>` | Run `sh -c CMD` for the highlighted record and show its output beside the list. Each `{}` in `CMD` becomes the record's value, shell-quoted, so don't put quotes around `{}`. |
 | `--accept <KEYS>` | Extra keys that accept the highlighted record, comma-separated, such as `ctrl-y,ctrl-o`. |
@@ -117,10 +118,35 @@ Matching compares bytes and ignores ASCII case.
 | Exact (`-e`) | The query appears contiguously in the label. | The first occurrence. |
 
 With `--order rank`, matches are sorted by fzy's score, highest first. An
-empty query matches every record and keeps input order.
+empty query matches every record and keeps input order, unless
+[`--frecency`](#frecency) moves some up.
 
 As in fzy, fuzzy mode neither scores nor highlights a label over 1024 bytes.
 It still matches, and ranks below the scored matches.
 
 Values are output byte for byte. Labels that aren't valid UTF-8 are
 displayed with replacement characters.
+
+### Frecency
+
+With `--frecency`, fry saves each value it outputs, with the time and the
+current directory. Later runs add a boost to the score of records with the
+same value:
+
+- One new pick adds 0.5, and more picks bring the boost closer to 1. For
+  comparison, a match on consecutive letters scores 1 for each letter after
+  the first.
+- A pick counts half as much every 7 days, and is deleted after 90.
+- With an empty query, records with a boost come first, highest first, and
+  the rest follow in input order.
+- A label over 1024 bytes is boosted only while the query is empty.
+- With `--order input`, picks are saved but the order doesn't change.
+
+Every picker that uses `--frecency` shares the same picks, and both `cwd` and
+`all` save them in the same way. Runs without it neither save nor use them.
+
+The picks are in a SQLite database at `$XDG_STATE_HOME/fry/frecency.db`, or
+under `~/.local/state` if `XDG_STATE_HOME` isn't set to an absolute path. If
+`HOME` isn't set, or fry can't read the database at the start, that's an
+error. If fry can't save a pick, it prints a warning to stderr, and the output
+and exit status stay the same. To forget every pick, delete the file.

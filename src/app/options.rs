@@ -1,5 +1,6 @@
 //! What the command line asks of fry.
 
+use crate::frecency::Scope;
 use crate::search::Mode;
 use crate::search::Order;
 use crate::search::Search;
@@ -14,6 +15,7 @@ pub struct Options {
     pub keyed: bool,
     pub exact: bool,
     pub order: Order,
+    pub frecency: Option<Scope>,
     pub header: Option<String>,
     pub preview: Option<String>,
     /// Empty exactly when `--accept` wasn't given, which also decides whether

@@ -41,12 +41,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # SQLite is C, and has to be compiled for musl too.
+      - name: Install musl-gcc
+        if: endsWith(matrix.target, '-musl')
+        run: sudo apt-get update && sudo apt-get install --yes musl-tools
       # Builds with the runner's own Rust: a binary from the nix shell would
       # link to libraries in /nix/store on macOS.
       - name: Build
         env:
           TARGET: ${{ matrix.target }}
           FRY_VERSION: ${{ needs.version.outputs.version }}
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
         run: |
           rustup target add "$TARGET"
           cargo build --release --locked --target "$TARGET"
