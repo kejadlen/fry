@@ -4,7 +4,6 @@ use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::app::Options;
 use crate::app::candidates::Candidates;
-use crate::candidate::Candidate;
 use crate::candidate::Chunk;
 use crate::candidate::delimiter;
 use crate::preview;
@@ -24,20 +23,20 @@ use crate::ui::View;
 /// How fry ended without an error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
-    /// A record was accepted.
+    /// One or more records were accepted.
     Accepted {
         /// What to write, delimiters included.
         output: Vec<u8>,
-        /// The record's value.
-        value: Vec<u8>,
+        /// Each record's value, in output order.
+        values: Vec<Vec<u8>>,
     },
-    /// The user accepted when nothing matched.
+    /// The user accepted when nothing matched or was selected.
     NoMatch,
     /// The user aborted, or a signal asked fry to exit.
     Aborted,
 }
 
-/// What an action asks the event loop to do.
+/// What the event loop has to do next.
 #[derive(Debug)]
 pub(crate) enum Step {
     Search(Request),
@@ -57,8 +56,9 @@ pub(crate) struct Picker {
     /// shows the previous query's hits.
     hits_generation: u64,
     hits: Vec<Hit>,
-    /// Movement and accept keys pressed while `hits` trailed the query. They
-    /// were meant for the new query's hits, so they wait for those.
+    /// Keys pressed while `hits` trailed the query. Those that move, select, or
+    /// accept were meant for the new query's hits, so they wait for those. Edits
+    /// only wait behind a key that selects.
     deferred: Vec<Action>,
 
     /// The index in `hits` of the highlighted record, if there are any hits.
@@ -69,6 +69,9 @@ pub(crate) struct Picker {
     moved: bool,
     /// The index in `hits` of the first record on screen.
     offset: usize,
+    /// The ids of the selected records, in the order they were selected. They
+    /// stay selected whether or not they match the query.
+    selected: Vec<usize>,
 
     position: PreviewPosition,
     layout: Layout,
@@ -95,6 +98,7 @@ impl Picker {
             highlighted: 0,
             moved: false,
             offset: 0,
+            selected: Vec::new(),
             position,
             layout: Layout::new(size, options.header.is_some(), position),
             previewed: None,
@@ -113,9 +117,8 @@ impl Picker {
         }
     }
 
-    /// Takes in the hits of a search. Returns an outcome if a key pressed
-    /// before they arrived accepts one.
-    pub(crate) fn found(&mut self, response: Response) -> Option<Outcome> {
+    /// Takes in the hits of a search, and applies the keys that waited for them.
+    pub(crate) fn found(&mut self, response: Response) -> Option<Step> {
         if response.generation != self.generation {
             return None;
         }
@@ -127,13 +130,13 @@ impl Picker {
             self.moved = false;
             self.offset = 0;
 
-            // An accept key is always the last one deferred.
+            // Only the last step matters. A later search replaces an earlier
+            // one, and an accept key is always the last one deferred.
+            let mut step = None;
             for action in std::mem::take(&mut self.deferred) {
-                if let Some(Step::Finish(outcome)) = self.act(action) {
-                    return Some(outcome);
-                }
+                step = self.act(action).or(step);
             }
-            return None;
+            return step;
         }
 
         let kept = self.highlighted_id().filter(|_| self.moved);
@@ -157,8 +160,18 @@ impl Picker {
             }
             // The event loop asks the terminal for its size.
             Action::Resize => None,
+            Action::ToggleDown | Action::ToggleUp if !self.options.multi => None,
             // The user is done, and only waiting for the hits.
             _ if matches!(self.deferred.last(), Some(Action::Accept(_))) => None,
+            // Editing now would drop the hits that a waiting key selects from.
+            _ if self
+                .deferred
+                .iter()
+                .any(|key| matches!(key, Action::ToggleDown | Action::ToggleUp)) =>
+            {
+                self.deferred.push(action);
+                None
+            }
             Action::Insert(c) => self.edit(|query| query.push(c)),
             Action::DeleteChar => self.edit(|query| {
                 let last = query.grapheme_indices(true).next_back();
@@ -191,6 +204,14 @@ impl Picker {
             Action::PageDown => {
                 self.highlight(self.highlighted.saturating_add(self.page()));
                 None
+            }
+            Action::ToggleDown => {
+                self.toggle();
+                self.act(Action::Down)
+            }
+            Action::ToggleUp => {
+                self.toggle();
+                self.act(Action::Up)
             }
             Action::Accept(key) => Some(Step::Finish(self.accept(key))),
         }
@@ -235,22 +256,29 @@ impl Picker {
             .layout
             .scroll(self.offset.min(last_page), self.highlighted);
 
-        let visible: Vec<(&[u8], Vec<usize>)> = self
+        let visible: Vec<(&[u8], Vec<usize>, bool)> = self
             .hits
             .iter()
             .skip(self.offset)
             .take(self.layout.list.height.into())
-            .filter_map(|hit| self.candidates.get(hit.id))
-            .map(Candidate::label)
-            .map(|label| (label, self.search.positions(self.query.as_bytes(), label)))
+            .filter_map(|hit| Some((hit.id, self.candidates.get(hit.id)?.label())))
+            .map(|(id, label)| {
+                let positions = self.search.positions(self.query.as_bytes(), label);
+                (label, positions, self.selected.contains(&id))
+            })
             .collect();
         let rows: Vec<Row> = visible
             .iter()
-            .map(|(label, positions)| Row { label, positions })
+            .map(|(label, positions, selected)| Row {
+                label,
+                positions,
+                selected: *selected,
+            })
             .collect();
         let view = View {
             header: self.options.header.as_deref(),
             query: &self.query,
+            selected: self.selected.len(),
             rows: &rows,
             highlighted: self.highlighted.checked_sub(self.offset),
             preview: &self.preview,
@@ -302,11 +330,32 @@ impl Picker {
         }
     }
 
-    fn accept(&self, key: AcceptKey) -> Outcome {
-        let highlighted = self.highlighted_id().and_then(|id| self.candidates.get(id));
-        let Some(candidate) = highlighted else {
-            return Outcome::NoMatch;
+    /// Selects the highlighted record, or deselects it.
+    fn toggle(&mut self) {
+        let Some(id) = self.highlighted_id() else {
+            return;
         };
+        match self.selected.iter().position(|&selected| selected == id) {
+            Some(index) => drop(self.selected.remove(index)),
+            None => self.selected.push(id),
+        }
+    }
+
+    fn accept(&self, key: AcceptKey) -> Outcome {
+        let highlighted = self.highlighted_id();
+        let ids = if self.selected.is_empty() {
+            highlighted.as_slice()
+        } else {
+            &self.selected
+        };
+        let values: Vec<Vec<u8>> = ids
+            .iter()
+            .filter_map(|&id| self.candidates.get(id))
+            .map(|candidate| candidate.value().to_vec())
+            .collect();
+        if values.is_empty() {
+            return Outcome::NoMatch;
+        }
 
         let delimiter = delimiter(self.options.read0);
         let mut output = Vec::new();
@@ -314,13 +363,12 @@ impl Picker {
             output.extend(key.to_string().into_bytes());
             output.push(delimiter);
         }
-        output.extend(candidate.value());
-        output.push(delimiter);
-
-        Outcome::Accepted {
-            output,
-            value: candidate.value().to_vec(),
+        for value in &values {
+            output.extend(value);
+            output.push(delimiter);
         }
+
+        Outcome::Accepted { output, values }
     }
 }
 
@@ -331,6 +379,7 @@ mod tests {
     use hegel::generators::sampled_from;
 
     use super::*;
+    use crate::candidate::Candidate;
     use crate::search::Order;
 
     const ENTER: Action = Action::Accept(AcceptKey::Enter);
@@ -364,7 +413,7 @@ mod tests {
     fn add(picker: &mut Picker, records: &[&str]) {
         let request = picker.add(chunk(records));
         let response = answer(picker, &request);
-        assert_eq!(picker.found(response), None);
+        assert!(picker.found(response).is_none());
     }
 
     /// Applies an action, and returns the search it asks for.
@@ -380,12 +429,16 @@ mod tests {
     fn act(picker: &mut Picker, action: Action) {
         if let Some(request) = searches(picker, action) {
             let response = answer(picker, &request);
-            assert_eq!(picker.found(response), None);
+            assert!(picker.found(response).is_none());
         }
     }
 
     fn finish(picker: &mut Picker, action: Action) -> Outcome {
-        match picker.act(action) {
+        finished(picker.act(action))
+    }
+
+    fn finished(step: Option<Step>) -> Outcome {
+        match step {
             Some(Step::Finish(outcome)) => outcome,
             other => unreachable!("not finished: {other:?}"),
         }
@@ -394,11 +447,12 @@ mod tests {
     fn accepted(output: &str) -> Outcome {
         Outcome::Accepted {
             output: output.into(),
-            value: output.trim_end().into(),
+            values: output.lines().map(Into::into).collect(),
         }
     }
 
-    /// The list on screen, with `>` before the highlighted record.
+    /// The list on screen, with `>` before the highlighted record and `*` before
+    /// each selected one.
     fn list(picker: &mut Picker) -> Vec<String> {
         picker.draw(|_, view| {
             view.rows
@@ -410,7 +464,8 @@ mod tests {
                     } else {
                         ""
                     };
-                    format!("{marker}{}", std::str::from_utf8(row.label).unwrap())
+                    let mark = if row.selected { "*" } else { "" };
+                    format!("{marker}{mark}{}", std::str::from_utf8(row.label).unwrap())
                 })
                 .collect()
         })
@@ -500,7 +555,7 @@ mod tests {
         assert_eq!(list(&mut picker), [">a", "b1", "b2"]);
 
         let response = answer(&picker, &request);
-        assert_eq!(picker.found(response), Some(accepted("b2\n")));
+        assert_eq!(finished(picker.found(response)), accepted("b2\n"));
     }
 
     #[test]
@@ -514,7 +569,7 @@ mod tests {
 
         for request in [stale, request] {
             let response = answer(&picker, &request);
-            assert_eq!(picker.found(response), None);
+            assert!(picker.found(response).is_none());
         }
         assert_eq!(list(&mut picker), [">ab1", "ab2"]);
     }
@@ -605,7 +660,7 @@ mod tests {
                 finish(&mut picker, Action::Accept(key)),
                 Outcome::Accepted {
                     output: expected.to_vec(),
-                    value: b"value\xff".to_vec(),
+                    values: vec![b"value\xff".to_vec()],
                 }
             );
         }
@@ -618,6 +673,120 @@ mod tests {
         act(&mut picker, Action::Insert('z'));
 
         assert_eq!(finish(&mut picker, ENTER), Outcome::NoMatch);
+    }
+
+    fn multi() -> Picker {
+        picker(Options {
+            multi: true,
+            ..Options::default()
+        })
+    }
+
+    #[test]
+    fn selected_records_are_accepted_in_the_order_they_were_selected() {
+        let mut picker = multi();
+        add(&mut picker, &["a", "b", "c", "d"]);
+        act(&mut picker, Action::Down);
+        act(&mut picker, Action::Down);
+
+        for action in [Action::ToggleUp, Action::ToggleUp, Action::ToggleDown] {
+            act(&mut picker, action);
+        }
+        assert_eq!(list(&mut picker), ["*a", ">*b", "*c", "d"]);
+        // Selecting again deselects.
+        act(&mut picker, Action::ToggleDown);
+        act(&mut picker, Action::Down);
+
+        assert_eq!(list(&mut picker), ["*a", "b", "*c", ">d"]);
+        assert_eq!(picker.draw(|_, view| view.selected), 2);
+        // The highlighted record isn't accepted unless it's selected.
+        assert_eq!(finish(&mut picker, ENTER), accepted("c\na\n"));
+    }
+
+    #[test]
+    fn records_stay_selected_when_the_query_and_input_change() {
+        let mut picker = multi();
+        add(&mut picker, &["a", "b"]);
+        act(&mut picker, Action::ToggleDown);
+
+        act(&mut picker, Action::Insert('b'));
+        add(&mut picker, &["ab"]);
+        assert_eq!(list(&mut picker), [">b", "ab"]);
+        act(&mut picker, Action::Insert('z'));
+        // There is nothing to select.
+        act(&mut picker, Action::ToggleDown);
+
+        assert_eq!(picker.draw(|_, view| view.selected), 1);
+        assert_eq!(finish(&mut picker, ENTER), accepted("a\n"));
+    }
+
+    #[test]
+    fn multi_without_a_selection_accepts_the_highlight() {
+        let mut picker = multi();
+        assert_eq!(finish(&mut picker, ENTER), Outcome::NoMatch);
+
+        add(&mut picker, &["a", "b"]);
+        act(&mut picker, Action::Down);
+
+        assert_eq!(finish(&mut picker, ENTER), accepted("b\n"));
+    }
+
+    #[test]
+    fn the_accepting_key_is_named_once() {
+        let mut picker = picker(Options {
+            multi: true,
+            read0: true,
+            accept: vec![AcceptKey::Ctrl('y')],
+            ..Options::default()
+        });
+        add(&mut picker, &["a", "b"]);
+        act(&mut picker, Action::ToggleDown);
+        act(&mut picker, Action::ToggleDown);
+
+        assert_eq!(
+            finish(&mut picker, ENTER),
+            Outcome::Accepted {
+                output: b"enter\0a\0b\0".to_vec(),
+                values: vec![b"a".to_vec(), b"b".to_vec()],
+            }
+        );
+    }
+
+    #[test]
+    fn nothing_is_selected_without_multi() {
+        let mut picker = picker(Options::default());
+        add(&mut picker, &["a", "b"]);
+
+        act(&mut picker, Action::ToggleDown);
+        act(&mut picker, Action::ToggleUp);
+
+        assert_eq!(list(&mut picker), [">a", "b"]);
+    }
+
+    #[test]
+    fn typing_on_keeps_what_was_selected_ahead_of_a_search() {
+        let mut picker = multi();
+        add(&mut picker, &["a", "b", "c"]);
+
+        // All of these are typed before the first search is done.
+        let request = searches(&mut picker, Action::Insert('b')).unwrap();
+        for action in [
+            Action::ToggleDown,
+            Action::ClearQuery,
+            Action::Insert('c'),
+            Action::ToggleDown,
+            ENTER,
+        ] {
+            assert!(searches(&mut picker, action).is_none(), "{action:?}");
+        }
+
+        let response = answer(&picker, &request);
+        let Some(Step::Search(request)) = picker.found(response) else {
+            unreachable!("the edits need a search");
+        };
+        assert_eq!(request.query, b"c");
+        let response = answer(&picker, &request);
+        assert_eq!(finished(picker.found(response)), accepted("b\nc\n"));
     }
 
     fn preview_text(picker: &mut Picker) -> Vec<u8> {
@@ -689,7 +858,7 @@ mod tests {
     /// answer them in.
     #[hegel::test(test_cases = 500)]
     fn any_interleaving_ends_with_the_right_hits(tc: TestCase) {
-        let mut picker = picker(Options::default());
+        let mut picker = multi();
         let mut requests = std::collections::VecDeque::new();
         let mut kept = None;
 
@@ -708,7 +877,11 @@ mod tests {
                     if let Some(request) = requests.pop_front() {
                         let behind = picker.is_behind();
                         let response = answer(&picker, &request);
-                        assert_eq!(picker.found(response), None);
+                        // Edits that waited behind a selection search now.
+                        match picker.found(response) {
+                            Some(Step::Search(request)) => requests.push_back(request),
+                            step => assert!(step.is_none()),
+                        }
                         if !behind && kept.is_some() {
                             assert_eq!(picker.highlighted_id(), kept);
                         }
@@ -728,6 +901,8 @@ mod tests {
                         Action::Down,
                         Action::PageUp,
                         Action::PageDown,
+                        Action::ToggleDown,
+                        Action::ToggleUp,
                     ]));
                     assert!(searches(&mut picker, action).is_none());
                 }
@@ -739,9 +914,11 @@ mod tests {
             kept = picker.highlighted_id().filter(|_| picker.moved);
             assert!(picker.hits.is_empty() || picker.highlighted_id().is_some());
         }
-        for request in requests {
+        while let Some(request) = requests.pop_front() {
             let response = answer(&picker, &request);
-            picker.found(response);
+            if let Some(Step::Search(request)) = picker.found(response) {
+                requests.push_back(request);
+            }
         }
 
         let expected = picker

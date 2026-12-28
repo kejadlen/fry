@@ -54,13 +54,14 @@ async fn run(cli: cli::Cli) -> miette::Result<ExitCode> {
     let remember = options.frecency.is_some();
 
     Ok(match app::run(options).await? {
-        Outcome::Accepted { output, value } => {
+        Outcome::Accepted { output, values } => {
             write(&output)
                 .into_diagnostic()
-                .wrap_err("failed to write the accepted record")?;
-            // The caller has its record, so failing to save is only a warning.
-            if remember && let Err(error) = frecency::save(&value) {
-                let report = miette::Report::new(error).wrap_err("the pick wasn't remembered");
+                .wrap_err("failed to write the accepted records")?;
+            // The caller has its records, so failing to save is only a warning.
+            if remember && let Err(error) = frecency::save(&values) {
+                let report =
+                    miette::Report::new(error).wrap_err("what you picked wasn't remembered");
                 let _ = writeln!(io::stderr(), "{report:?}");
             }
             ExitCode::SUCCESS

@@ -54,13 +54,13 @@ fn picks_a_record_while_the_producer_is_still_running() {
     fry.wait_for("the empty list", |screen| screen.contains("pick\n>"));
 
     fry.send(b"1\talpha\n2\tbeta\n");
-    fry.wait_for("the first records", |screen| screen.contains("▌ alpha"));
+    fry.wait_for("the first records", |screen| screen.contains(" →alpha"));
     fry.send(b"3\tgamma\n");
     fry.wait_for("a later record", |screen| screen.contains("gamma"));
 
     fry.type_keys(b"mm");
     fry.wait_for("the match", |screen| {
-        screen.contains("▌ gamma") && !screen.contains("alpha")
+        screen.contains(" →gamma") && !screen.contains("alpha")
     });
     fry.type_keys(b"\x19");
 
@@ -81,7 +81,7 @@ fn keys_typed_all_at_once_accept_the_new_querys_match() {
     let mut fry = Fry::spawn_with(&["-q", "last"], |command, _| {
         command.stdin(file);
     });
-    fry.wait_for("the last record", |screen| screen.contains("▌ last"));
+    fry.wait_for("the last record", |screen| screen.contains(" →last"));
 
     fry.type_keys(b"\x15bet\r");
 
@@ -118,7 +118,7 @@ fn resizing_redraws() {
     let mut fry = Fry::spawn(&[]);
     let record = format!("{}end", "a".repeat(80));
     fry.send(format!("{record}\n").as_bytes());
-    fry.wait_for("the clipped record", |screen| screen.contains("▌ aaa"));
+    fry.wait_for("the clipped record", |screen| screen.contains(" →aaa"));
 
     // Only fry can fill in the rest. A shrinking screen would clip by itself.
     fry.resize(100, 24);
@@ -259,31 +259,31 @@ fn input_and_output_formats() {
         output,
     };
     let cases = [
-        case(&[], b"one\ntwo\n", "▌ one\n  two", b"one\n"),
-        case(&[], b"unterminated", "▌ unterminated", b"unterminated\n"),
+        case(&[], b"one\ntwo\n", " →one\n  two", b"one\n"),
+        case(&[], b"unterminated", " →unterminated", b"unterminated\n"),
         case(
             &["-0"],
             b"one\ntwo\0three\0",
-            "▌ one two\n  three",
+            " →one two\n  three",
             b"one\ntwo\0",
         ),
-        case(&["--read0"], b"one\0", "▌ one", b"one\0"),
+        case(&["--read0"], b"one\0", " →one", b"one\0"),
         case(
             &["-0", "--accept", "ctrl-y"],
             b"one\0",
-            "▌ one",
+            " →one",
             b"enter\0one\0",
         ),
-        case(&["--accept", "ctrl-y"], b"one\n", "▌ one", b"enter\none\n"),
-        case(&[], b"1\tone\n", "▌ 1       one", b"1\tone\n"),
-        case(&["--keyed"], b"1\tone\n", "▌ one", b"1\n"),
+        case(&["--accept", "ctrl-y"], b"one\n", " →one", b"enter\none\n"),
+        case(&[], b"1\tone\n", " →1       one", b"1\tone\n"),
+        case(&["--keyed"], b"1\tone\n", " →one", b"1\n"),
         // Split on the first tab only, and the label's tab expands.
-        case(&["-k"], b"1\ta\tb\n", "▌ a       b", b"1\n"),
-        case(&["-k"], b"bare\n", "▌ bare", b"bare\n"),
+        case(&["-k"], b"1\ta\tb\n", " →a       b", b"1\n"),
+        case(&["-k"], b"bare\n", " →bare", b"bare\n"),
         // Only the label is matched.
-        case(&["-k", "-q", "o"], b"o\tx\nx\to\n", "▌ o", b"x\n"),
-        case(&["-q", "tw"], b"one\ntwo\n", "> tw\n▌ two", b"two\n"),
-        case(&["--query", "-x"], b"a\na-x\n", "> -x\n▌ a-x", b"a-x\n"),
+        case(&["-k", "-q", "o"], b"o\tx\nx\to\n", " →o", b"x\n"),
+        case(&["-q", "tw"], b"one\ntwo\n", "> tw\n →two", b"two\n"),
+        case(&["--query", "-x"], b"a\na-x\n", "> -x\n →a-x", b"a-x\n"),
     ];
 
     for Case {
@@ -309,6 +309,38 @@ fn input_and_output_formats() {
 }
 
 #[test]
+fn multi_accepts_every_selected_record_and_remembers_each() {
+    let state = tempfile::tempdir().unwrap();
+    let args = ["-m", "-k", "--accept", "ctrl-y", "--frecency", "all"];
+    let mut fry = Fry::spawn_with(&args, |command, _| {
+        command.env("XDG_STATE_HOME", state.path());
+    });
+    fry.send(b"1\tone\n2\ttwo\n3\tthree\n");
+    fry.wait_for("the records", |screen| screen.contains("three"));
+
+    // Down, Tab, Shift-Tab.
+    fry.type_keys(b"\x0e\t\x1b[Z");
+    fry.wait_for("the selection", |screen| {
+        screen.contains(" 2 selected\n  one\n▌→two\n▌ three")
+    });
+    fry.type_keys(b"one\x19");
+
+    let exit = fry.finish();
+    assert_eq!(exit.code, Some(0), "{}", exit.screen);
+    assert_eq!(exit.stdout, b"ctrl-y\n2\n3\n");
+    exit.assert_restored();
+    let database = rusqlite::Connection::open(state.path().join("fry/frecency.db")).unwrap();
+    let picks: Vec<Vec<u8>> = database
+        .prepare("SELECT value FROM picks ORDER BY rowid")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(picks, [b"2", b"3"]);
+}
+
+#[test]
 fn bytes_that_are_not_utf_8_are_replaced_on_screen_and_kept_in_output() {
     type Case = (
         &'static [&'static str],
@@ -322,7 +354,7 @@ fn bytes_that_are_not_utf_8_are_replaced_on_screen_and_kept_in_output() {
     ];
 
     for (args, records, shown, output) in cases {
-        let mut fry = Fry::with_input(args, records, "▌ ");
+        let mut fry = Fry::with_input(args, records, " →");
         // The emulator drops replacement characters, so look at what it was
         // sent.
         let replaced = fry
@@ -377,11 +409,11 @@ fn matching_and_ordering() {
             .iter()
             .enumerate()
             .map(|(index, label)| {
-                let marker = if index == 0 { "▌ " } else { "  " };
+                let marker = if index == 0 { " →" } else { "  " };
                 format!("{marker}{label}")
             })
             .collect();
-        let mut fry = Fry::with_input(args, records.as_bytes(), "▌ ");
+        let mut fry = Fry::with_input(args, records.as_bytes(), " →");
 
         let listed = |screen: &str| screen.lines().skip(1).eq(expected.iter());
         fry.wait_for(&format!("{args:?} list {expected:?}"), listed);
@@ -404,7 +436,7 @@ fn matches_are_highlighted() {
     ];
 
     for (args, records, columns) in cases {
-        let fry = Fry::with_input(args, records.as_bytes(), "▌ ");
+        let fry = Fry::with_input(args, records.as_bytes(), " →");
 
         assert_eq!(fry.underlined(1), columns, "{args:?}: {}", fry.screen());
     }
@@ -453,7 +485,7 @@ fn every_accept_key_accepts_and_is_named() {
     let all = names.join(",");
 
     for (name, bytes) in &keys {
-        let mut fry = Fry::with_input(&["--accept", &all], b"one\n", "▌ one");
+        let mut fry = Fry::with_input(&["--accept", &all], b"one\n", " →one");
 
         fry.type_keys(bytes);
 
@@ -468,7 +500,7 @@ fn every_accept_key_accepts_and_is_named() {
 
 #[test]
 fn keys_that_are_not_listed_do_not_accept() {
-    let mut fry = Fry::with_input(&["--accept", "ctrl-y"], b"one\n", "▌ one");
+    let mut fry = Fry::with_input(&["--accept", "ctrl-y"], b"one\n", " →one");
 
     // Tab, ctrl-o, alt-a, and f1, then a character to show they were read.
     fry.type_keys(b"\t\x0f\x1ba\x1bOPo");
@@ -481,7 +513,7 @@ fn keys_that_are_not_listed_do_not_accept() {
 #[test]
 fn keys_that_move_the_highlight() {
     let records: String = (0..100).map(|n| format!("r{n}\n")).collect();
-    let mut fry = Fry::with_input(&[], records.as_bytes(), "▌ r0");
+    let mut fry = Fry::with_input(&[], records.as_bytes(), " →r0");
     // Down, Ctrl-N, Ctrl-J, Up, Ctrl-P, Ctrl-K, then PgDn and PgUp, where a
     // page is the 23 rows under the prompt.
     let steps: [(&[u8], u32); 12] = [
@@ -502,7 +534,7 @@ fn keys_that_move_the_highlight() {
     for (keys, record) in steps {
         fry.type_keys(keys);
 
-        let highlighted = format!("▌ r{record}");
+        let highlighted = format!(" →r{record}");
         fry.wait_for(&highlighted, |screen| {
             screen.lines().any(|line| line == highlighted)
         });
@@ -511,7 +543,7 @@ fn keys_that_move_the_highlight() {
 
 #[test]
 fn keys_that_edit_the_query() {
-    let mut fry = Fry::with_input(&["-q", "one two six"], b"one two six\n", "▌ one");
+    let mut fry = Fry::with_input(&["-q", "one two six"], b"one two six\n", " →one");
     let steps: [(&[u8], &str); 6] = [
         (b"\x7f", "> one two si"),
         // Ctrl-H.
@@ -533,10 +565,10 @@ fn keys_that_edit_the_query() {
 
 #[test]
 fn the_header_is_above_the_prompt_and_the_list() {
-    let mut fry = Fry::with_input(&["--header", "pick one"], b"one\ntwo\n", "▌ one");
+    let mut fry = Fry::with_input(&["--header", "pick one"], b"one\ntwo\n", " →one");
 
     fry.wait_for("the layout", |screen| {
-        screen == "pick one\n> \n▌ one\n  two"
+        screen == "pick one\n> \n →one\n  two"
     });
 }
 
@@ -544,37 +576,37 @@ fn the_header_is_above_the_prompt_and_the_list() {
 fn the_highlight_follows_the_best_match_until_a_key_moves_it() {
     let mut fry = Fry::spawn(&["-q", "ab", "--preview", "true"]);
     fry.send(b"xaxxb\n");
-    fry.wait_for("the first match", |screen| screen.contains("▌ xaxxb"));
+    fry.wait_for("the first match", |screen| screen.contains(" →xaxxb"));
     // Up and Down have nowhere to go, so neither moves the highlight. Ctrl-/
     // shows that they were read, without changing the query.
     fry.type_keys(b"\x10\x0e\x1f");
     fry.wait_for_line(11, &"─".repeat(80));
 
     fry.send(b"xaxb\n");
-    fry.wait_for_line(1, "▌ xaxb");
+    fry.wait_for_line(1, " →xaxb");
 
     fry.type_keys(b"\x0e");
-    fry.wait_for_line(2, "▌ xaxxb");
+    fry.wait_for_line(2, " →xaxxb");
     fry.send(b"ab\n");
     fry.wait_for_line(1, "  ab");
-    fry.wait_for_line(3, "▌ xaxxb");
+    fry.wait_for_line(3, " →xaxxb");
 
     // A new query goes back to the best match.
     fry.type_keys(b"\x7f");
     fry.wait_for_line(0, "> a");
-    fry.wait_for_line(1, "▌ ab");
+    fry.wait_for_line(1, " →ab");
 }
 
 #[test]
 fn a_record_appears_once_the_slow_producer_finishes_it() {
     let mut fry = Fry::spawn(&[]);
     fry.send(b"one\ntw");
-    fry.wait_for_line(1, "▌ one");
+    fry.wait_for_line(1, " →one");
 
     fry.type_keys(b"t");
     fry.wait_for("no match yet", |screen| screen == "> t");
     fry.send(b"o\nthree");
-    fry.wait_for_line(1, "▌ two");
+    fry.wait_for_line(1, " →two");
     // The end of input ends the last record.
     fry.stdin = None;
     fry.wait_for_line(2, "  three");
@@ -583,7 +615,7 @@ fn a_record_appears_once_the_slow_producer_finishes_it() {
 #[test]
 fn the_preview_is_beside_then_below_then_hidden() {
     let mut fry = Fry::with_input(&["--preview", "echo shown"], b"one\n", "│shown");
-    let beside = format!("{:<39}│", "▌ one");
+    let beside = format!("{:<39}│", " →one");
     fry.wait_for_line(0, &format!("{:<39}│shown", "> "));
     fry.wait_for_line(1, &beside);
 
@@ -593,7 +625,7 @@ fn the_preview_is_beside_then_below_then_hidden() {
     fry.wait_for_line(12, "shown");
 
     fry.type_keys(b"\x1f");
-    fry.wait_for("no preview", |screen| screen == "> \n▌ one");
+    fry.wait_for("no preview", |screen| screen == "> \n →one");
 
     fry.type_keys(b"\x1f");
     fry.wait_for_line(0, &format!("{:<39}│shown", "> "));
@@ -601,16 +633,16 @@ fn the_preview_is_beside_then_below_then_hidden() {
 
 #[test]
 fn cycling_does_nothing_without_a_preview() {
-    let mut fry = Fry::with_input(&[], b"one\n", "▌ one");
+    let mut fry = Fry::with_input(&[], b"one\n", " →one");
 
     fry.type_keys(b"\x1fo");
 
-    fry.wait_for("the same layout", |screen| screen == "> o\n▌ one");
+    fry.wait_for("the same layout", |screen| screen == "> o\n →one");
 }
 
 #[test]
 fn the_preview_follows_the_query_and_clears_without_a_match() {
-    let mut fry = Fry::with_input(&["--preview", PRINT_PID], b"one\ntwo\n", "▌ one");
+    let mut fry = Fry::with_input(&["--preview", PRINT_PID], b"one\ntwo\n", " →one");
     let first = fry.preview_pid("one");
 
     fry.type_keys(b"tw");
@@ -763,31 +795,31 @@ fn frecency_remembers_picks_by_directory() {
     };
     let cwd = ["--frecency", "cwd"];
     let all = ["--frecency", "all"];
-    let unpicked = "▌ one\n  two\n  three";
+    let unpicked = " →one\n  two\n  three";
 
     // Without the option, nothing is remembered or even created.
-    accepts(&here, &["-q", "tw"], "▌ two", b"2\n");
+    accepts(&here, &["-q", "tw"], " →two", b"2\n");
     assert!(!state.exists());
 
     accepts(
         &here,
         &[&cwd[..], &["-q", "thr"]].concat(),
-        "▌ three",
+        " →three",
         b"3\n",
     );
     let mode = fs_err::metadata(state.join("fry")).unwrap().permissions();
     assert_eq!(mode.mode() & 0o777, 0o700);
 
     // The last record has no delimiter, and is boosted all the same.
-    accepts(&here, &cwd, "▌ three\n  one\n  two", b"3\n");
+    accepts(&here, &cwd, " →three\n  one\n  two", b"3\n");
     // Two picks of "three" beat the shorter "two".
     accepts(
         &here,
         &[&all[..], &["-q", "t"]].concat(),
-        "▌ three\n  two",
+        " →three\n  two",
         b"3\n",
     );
-    accepts(&there, &all, "▌ three\n  one\n  two", b"3\n");
+    accepts(&there, &all, " →three\n  one\n  two", b"3\n");
     accepts(&here, &[], unpicked, b"1\n");
     accepts(
         &here,
@@ -809,7 +841,7 @@ fn a_pick_is_saved_with_the_time_it_was_made() {
     let state = tempfile::tempdir().unwrap();
 
     let before = unix_time();
-    let exit = pick(state.path(), state.path(), &["--frecency", "all"], "▌ 1");
+    let exit = pick(state.path(), state.path(), &["--frecency", "all"], " →1");
     let after = unix_time();
 
     assert_eq!(exit.code, Some(0), "{}", exit.screen);
@@ -831,9 +863,9 @@ fn aborting_and_accepting_nothing_remember_nothing() {
             command.env("XDG_STATE_HOME", state.path());
         });
         fry.send(b"one\ntwo\n");
-        fry.wait_for("the records", |screen| screen.contains("▌ one\n  two"));
+        fry.wait_for("the records", |screen| screen.contains(" →one\n  two"));
         fry.type_keys(b"\x0e");
-        fry.wait_for("the highlight", |screen| screen.contains("▌ two"));
+        fry.wait_for("the highlight", |screen| screen.contains(" →two"));
         fry.type_keys(keys);
         assert_eq!(fry.finish().code, Some(code));
     }
@@ -912,7 +944,7 @@ fn a_pick_that_cannot_be_saved_is_still_output() {
         command.env("XDG_STATE_HOME", state.path());
     });
     fry.send(b"one\n");
-    fry.wait_for("the record", |screen| screen.contains("▌ one"));
+    fry.wait_for("the record", |screen| screen.contains(" →one"));
     // Another process is writing, and doesn't finish.
     let database = rusqlite::Connection::open(state.path().join("fry/frecency.db")).unwrap();
     database.execute_batch("BEGIN IMMEDIATE").unwrap();
@@ -1056,8 +1088,19 @@ impl Fry {
         find(&self.screen()).unwrap()
     }
 
+    /// The text on the screen, with `→` before the highlighted record's label.
+    /// Only its colors tell it apart otherwise.
     fn screen(&self) -> String {
-        self.terminal.screen().contents()
+        let screen = self.terminal.screen();
+        let mark = |(row, line): (u16, &str)| {
+            let highlighted = screen.cell(row, 1).is_some_and(vt100::Cell::inverse);
+            line.chars()
+                .enumerate()
+                .map(|(column, c)| if highlighted && column == 1 { '→' } else { c })
+                .collect::<String>()
+        };
+        let lines: Vec<String> = (0..).zip(screen.contents().split('\n')).map(mark).collect();
+        lines.join("\n")
     }
 
     fn wait_for(&mut self, what: &str, ready: impl Fn(&str) -> bool) {

@@ -232,7 +232,7 @@ fn child() {
     let (scenario, accept) = scenario.split_once(' ').unwrap_or((&scenario, ""));
 
     match scenario {
-        "keys" => keys(&ui::parse_accept_keys(accept).unwrap()),
+        "keys" => keys(&ui::parse_accept_keys(accept, false).unwrap()),
         "draw" => {
             let mut terminal = draw();
             report("drawn");

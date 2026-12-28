@@ -36,7 +36,7 @@ search, and a search never waits for reading.
 With `--frecency`, `app` reads past picks from the database before it opens
 the terminal, and turns them into a boost for each value. `reader` attaches
 the boost to each candidate, so a search only has to add it. After the binary
-writes an accepted record, it saves the pick.
+writes the accepted records, it saves a pick of each.
 
 Searches are versioned. Each query change bumps a generation number, and a
 single search worker receives the query, the generation, and the chunks.
@@ -54,9 +54,10 @@ way, one range at a time. The hits and their order are the same however the
 search was split.
 
 Until a new query's first result arrives, the list still shows the old
-query's hits. Movement and accept keys pressed in that time wait for the
+query's hits. Keys that move, select, or accept in that time wait for the
 result, so typing a query and pressing Enter at once accepts the first match
-in that query's list.
+in that query's list. Typing on drops movement that is still waiting. It
+doesn't drop a selection, so edits typed after one wait as well.
 
 The preview follows the highlight. When the highlight moves, `preview`
 waits about 30 ms in case it moves again, kills any preview still running,

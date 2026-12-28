@@ -100,9 +100,9 @@ pub fn load(scope: Scope) -> Result<Boosts, StoreError> {
     with_database(|database| read(database, scope, cwd().as_deref(), now()))
 }
 
-/// Saves a pick of `value`.
-pub fn save(value: &[u8]) -> Result<(), StoreError> {
-    with_database(|database| write(database, cwd().as_deref(), value, now()))
+/// Saves a pick of each of `values`.
+pub fn save(values: &[Vec<u8>]) -> Result<(), StoreError> {
+    with_database(|database| write(database, cwd().as_deref(), values, now()))
 }
 
 /// Runs `action` on the user's database, creating it if there isn't one.
@@ -156,11 +156,11 @@ fn read(
     Ok(Boosts::new(picks, now))
 }
 
-/// Adds a pick, and deletes those past [`MAX_AGE`].
+/// Adds a pick of each value, and deletes those past [`MAX_AGE`].
 fn write(
     database: &mut Connection,
     cwd: Option<&[u8]>,
-    value: &[u8],
+    values: &[impl AsRef<[u8]>],
     now: i64,
 ) -> rusqlite::Result<()> {
     let transaction = database.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -168,10 +168,12 @@ fn write(
         "DELETE FROM picks WHERE picked_at < ?1",
         [now.saturating_sub(MAX_AGE)],
     )?;
-    transaction.execute(
-        "INSERT INTO picks (cwd, value, picked_at) VALUES (?1, ?2, ?3)",
-        params![cwd, value, now],
-    )?;
+    for value in values {
+        transaction.execute(
+            "INSERT INTO picks (cwd, value, picked_at) VALUES (?1, ?2, ?3)",
+            params![cwd, value.as_ref(), now],
+        )?;
+    }
 
     transaction.commit()
 }
@@ -235,7 +237,7 @@ mod tests {
             (Some(b"/b"), b"in b"),
             (None, b"unknown"),
         ] {
-            write(&mut database, cwd, value, NOW).unwrap();
+            write(&mut database, cwd, &[value], NOW).unwrap();
         }
         let counted = |scope, cwd| {
             let boosts = read(&database, scope, cwd, NOW).unwrap();
@@ -252,15 +254,16 @@ mod tests {
     #[test]
     fn saving_deletes_picks_older_than_90_days() {
         let mut database = database();
-        write(&mut database, None, b"old", NOW - 90 * DAY - 1).unwrap();
-        write(&mut database, None, b"kept", NOW - 90 * DAY).unwrap();
+        write(&mut database, None, &[b"old"], NOW - 90 * DAY - 1).unwrap();
+        write(&mut database, None, &[b"kept"], NOW - 90 * DAY).unwrap();
 
-        write(&mut database, None, b"new", NOW).unwrap();
+        write(&mut database, None, &[b"new", b"too"], NOW).unwrap();
 
         let boosts = read(&database, Scope::All, None, NOW).unwrap();
         assert_eq!(boosts.get(b"old"), 0.0);
         assert!(boosts.get(b"kept") > 0.0);
         assert!(boosts.get(b"new") > 0.0);
+        assert!(boosts.get(b"too") > 0.0);
     }
 
     #[test]

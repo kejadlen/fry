@@ -22,8 +22,10 @@ use crate::ansi::Line;
 use crate::ui::Layout;
 
 const PROMPT: &str = "> ";
-const HIGHLIGHT: &str = "▌ ";
-const NO_HIGHLIGHT: &str = "  ";
+/// Beside a selected record.
+const BAR: &str = "▌ ";
+const NO_BAR: &str = "  ";
+const BAR_COLOR: Color = Color::AnsiValue(5);
 
 /// What to show. Nothing in it has to be safe to print.
 #[derive(Debug, Clone, Copy, Default)]
@@ -31,6 +33,8 @@ pub struct View<'a> {
     pub header: Option<&'a str>,
     /// The cursor sits at its end.
     pub query: &'a str,
+    /// How many records are selected, on this page or not.
+    pub selected: usize,
     /// The records on the current page, from the top.
     pub rows: &'a [Row<'a>],
     /// The index in `rows` of the highlighted record.
@@ -45,6 +49,7 @@ pub struct Row<'a> {
     pub label: &'a [u8],
     /// The byte offsets in `label` that the query matched.
     pub positions: &'a [usize],
+    pub selected: bool,
 }
 
 /// Builds a frame that replaces everything on the screen.
@@ -69,10 +74,10 @@ pub(crate) fn render(layout: &Layout, view: &View) -> io::Result<Vec<u8>> {
         .enumerate()
     {
         let highlighted = view.highlighted == Some(index);
-        let (marker, attributes): (_, &[_]) = if highlighted {
-            (HIGHLIGHT, &[Attribute::Reverse])
+        let attributes: &[_] = if highlighted {
+            &[Attribute::Reverse]
         } else {
-            (NO_HIGHLIGHT, &[])
+            &[]
         };
         let style = styled(None, attributes);
         // Underlined too, so matches show where colors are turned off.
@@ -80,16 +85,24 @@ pub(crate) fn render(layout: &Layout, view: &View) -> io::Result<Vec<u8>> {
         marked.attributes.set(Attribute::Bold);
         marked.attributes.set(Attribute::Underlined);
 
-        let marker = plain(marker, width, ContentStyle::default());
+        let bar = if row.selected { BAR } else { NO_BAR };
+        let mut bar_style = style;
+        // Reversing swaps the colors, so there the bar gets the background's.
+        if highlighted {
+            bar_style.background_color = Some(BAR_COLOR);
+        } else {
+            bar_style.foreground_color = Some(BAR_COLOR);
+        }
+        let bar = plain(bar, width, bar_style);
         let label = ansi::clip_label(
             row.label,
-            width.saturating_sub(marker.width),
+            width.saturating_sub(bar.width),
             row.positions,
             style,
             marked,
         );
         queue!(frame, MoveTo(list.x, y))?;
-        print(&mut frame, &marker)?;
+        print(&mut frame, &bar)?;
         print(&mut frame, &label)?;
     }
 
@@ -122,7 +135,20 @@ pub(crate) fn render(layout: &Layout, view: &View) -> io::Result<Vec<u8>> {
         let width = usize::from(area.width);
         let prompt = plain(PROMPT, width, styled(None, &[Attribute::Bold]));
         // The last cell is the cursor's.
-        let room = width.saturating_sub(prompt.width).saturating_sub(1);
+        let mut room = width.saturating_sub(prompt.width).saturating_sub(1);
+
+        // Selected records can be off the page, or not match the query.
+        if view.selected > 0 {
+            let count = plain(&format!(" {} selected", view.selected), width, rule);
+            // The query gets at least half of the row.
+            if count.width <= width / 2 {
+                let x = area.width.saturating_sub(count.width as u16);
+                queue!(frame, MoveTo(area.x.saturating_add(x), area.y))?;
+                print(&mut frame, &count)?;
+                room = room.saturating_sub(count.width);
+            }
+        }
+
         queue!(frame, MoveTo(area.x, area.y))?;
         print(&mut frame, &prompt)?;
         print(&mut frame, &tail(view.query, room))?;
@@ -221,6 +247,7 @@ mod tests {
         Row {
             label: label.as_bytes(),
             positions: &[],
+            selected: false,
         }
     }
 
@@ -233,6 +260,7 @@ mod tests {
             rows: &rows,
             highlighted: Some(1),
             preview: b"one\ntwo\n\nfour",
+            ..View::default()
         };
 
         let terminal = draw((24, 5), PreviewPosition::Right, &view);
@@ -243,7 +271,7 @@ mod tests {
                 "pick one   │one",
                 "> a        │two",
                 "  alpha    │",
-                "▌ beta     │four",
+                "  beta     │four",
                 "           │",
             ]
         );
@@ -312,10 +340,12 @@ mod tests {
             Row {
                 label: b"abc",
                 positions: &[1],
+                ..Row::default()
             },
             Row {
                 label: b"abc",
                 positions: &[2],
+                ..Row::default()
             },
         ];
         let view = View {
@@ -328,7 +358,8 @@ mod tests {
 
         let cell = |row, column| terminal.screen().cell(row, column).unwrap();
         let yellow = vt100::Color::Idx(3);
-        assert!(cell(1, 2).inverse());
+        // The highlight starts at the edge, without a gap.
+        assert!((0..3).all(|column| cell(1, column).inverse()));
         assert_eq!(cell(1, 2).fgcolor(), vt100::Color::Default);
         assert!(cell(1, 3).inverse() && cell(1, 3).underline());
         assert_eq!(cell(1, 3).fgcolor(), yellow);
@@ -354,6 +385,42 @@ mod tests {
             lines(&terminal),
             ["h[?1049l h", "> q]0;title", "  a[2J b  c", "  d"]
         );
+    }
+
+    #[test]
+    fn selected_records_are_marked_and_counted() {
+        let selected = |label| Row {
+            selected: true,
+            ..row(label)
+        };
+        let rows = [selected("a"), selected("b"), row("c")];
+        let view = View {
+            query: "long query",
+            selected: 12,
+            rows: &rows,
+            highlighted: Some(1),
+            ..View::default()
+        };
+
+        let terminal = draw((24, 4), PreviewPosition::Hidden, &view);
+
+        assert_eq!(
+            lines(&terminal),
+            ["> ong query  12 selected", "▌ a", "▌ b", "  c"]
+        );
+        assert_eq!(terminal.screen().cursor_position(), (0, 11));
+        let cell = |row, column| terminal.screen().cell(row, column).unwrap();
+        assert!(cell(0, 13).dim());
+        // The bar is one color, highlighted or not. Reversing swaps the two.
+        assert!(!cell(1, 0).inverse());
+        assert_eq!(cell(1, 0).fgcolor(), vt100::Color::Idx(5));
+        assert_eq!(cell(2, 0).bgcolor(), vt100::Color::Idx(5));
+        // The highlight has no gap in it, from the bar to the label.
+        assert!((0..3).all(|column| cell(2, column).inverse()));
+
+        // One column less, and the count would take over half of the row.
+        let terminal = draw((23, 4), PreviewPosition::Hidden, &view);
+        assert_eq!(lines(&terminal), ["> long query", "▌ a", "▌ b", "  c"]);
     }
 
     #[test]
@@ -401,11 +468,13 @@ mod tests {
             .map(|label| Row {
                 label,
                 positions: &positions,
+                selected: true,
             })
             .collect();
         let view = View {
             header: header.as_deref(),
             query: &query,
+            selected: labels.len(),
             rows: &items,
             highlighted: Some(0),
             preview: &preview,

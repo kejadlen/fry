@@ -2,7 +2,7 @@
 
 fry (pronounced "furry") is a fuzzy finder for the terminal. It reads
 candidates from stdin, lets you narrow them with a query, and prints the
-one you pick. Ranking uses [fzy]'s scoring algorithm.
+one you pick, or several with `--multi`. Ranking uses [fzy]'s scoring algorithm.
 
 fry is built for one setup: zsh, Neovim, and the Rex terminal. It covers
 what that setup's pickers need, such as file, directory, history, and buffer

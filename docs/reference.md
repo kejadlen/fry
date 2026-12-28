@@ -7,7 +7,8 @@ fry [OPTIONS]
 ```
 
 fry reads records from stdin and draws its interface full-screen on
-`/dev/tty`. It writes the accepted record to stdout.
+`/dev/tty`. It writes the accepted record to stdout, or
+with `--multi`, each accepted record.
 
 Records have to come from a pipe or a file. When stdin is a terminal, fry
 exits with status 2.
@@ -20,11 +21,12 @@ exits with status 2.
 | `-0`, `--read0` | Records end in NUL instead of newline. |
 | `-k`, `--keyed` | Each record is `value<TAB>label`, split on the first tab. fry matches and displays the label and outputs the value. A record without a tab is its own value and label. |
 | `-e`, `--exact` | Match the query as a substring instead of fuzzily. |
+| `-m`, `--multi` | Select any number of records, and accept them all. See [Selecting several records](#selecting-several-records). |
 | `--order <rank\|input>` | `rank` (default) sorts matches by score. `input` keeps them in input order. |
-| `--frecency <cwd\|all>` | Remember the accepted value, and rank records higher the more often and recently they were picked. `cwd` counts picks made in the current directory, and `all` counts picks made anywhere. See [Frecency](#frecency). |
+| `--frecency <cwd\|all>` | Remember each accepted value, and rank records higher the more often and recently they were picked. `cwd` counts picks made in the current directory, and `all` counts picks made anywhere. See [Frecency](#frecency). |
 | `--header <TEXT>` | Show `TEXT` on a line above the prompt. |
 | `--preview <CMD>` | Run `sh -c CMD` for the highlighted record and show its output beside the list. Each `{}` in `CMD` becomes the record's value, shell-quoted, so don't put quotes around `{}`. |
-| `--accept <KEYS>` | Extra keys that accept the highlighted record, comma-separated, such as `ctrl-y,ctrl-o`. |
+| `--accept <KEYS>` | Extra keys that accept, as Enter does, comma-separated, such as `ctrl-y,ctrl-o`. |
 | `-V`, `--version` | Print fry's [version](#version) and exit. |
 
 ### Accept keys
@@ -40,7 +42,7 @@ commas:
 
 `enter` accepts whether or not it is listed. A [built-in key](#keys) other than
 `enter` is an error, as are `ctrl-i` and `ctrl-m`, which terminals send as Tab
-and Enter.
+and Enter. With `--multi`, `tab` and `shift-tab` are errors too.
 
 ### Version
 
@@ -62,12 +64,15 @@ Each output record ends with the input delimiter: a newline, or NUL with
 | Without `--accept` | The accepted value. |
 | With `--accept` | The name of the accepting key (`enter`, `ctrl-y`), then the accepted value. |
 
+With `--multi`, there can be several accepted values, each its own output
+record. The key's name is written once, before them.
+
 ## Exit status
 
 | Status | Meaning |
 |---|---|
-| 0 | A record was accepted, or `--version` printed the version. |
-| 1 | Enter or an `--accept` key was pressed with no matches. Nothing is written. |
+| 0 | At least one record was accepted, or `--version` printed the version. |
+| 1 | Enter or an `--accept` key was pressed with no matches and nothing selected. Nothing is written. |
 | 2 | An error occurred, such as an invalid option, a terminal on stdin, or no `/dev/tty`. A crash (panic) counts as an error. |
 | 130 | The user aborted, or fry received SIGHUP, SIGINT, or SIGTERM. |
 
@@ -82,6 +87,8 @@ Each output record ends with the input delimiter: a newline, or NUL with
 | Delete a word | Ctrl-W |
 | Clear the query | Ctrl-U |
 | Cycle the preview: right, bottom, hidden | Ctrl-/ |
+| With `--multi`, select or deselect, then move down | Tab |
+| With `--multi`, select or deselect, then move up | Shift-Tab |
 | Accept | Enter, and each `--accept` key |
 | Abort | Esc, Ctrl-C, Ctrl-G |
 
@@ -100,6 +107,18 @@ Changing the query highlights the first match in the list. With
 earliest match in the input, even if a later one scores higher. As records
 arrive, the highlight stays on the first match in the list until a key moves
 it. After that, it stays on its record.
+
+## Selecting several records
+
+With `--multi`, Tab and Shift-Tab select the highlighted record, or deselect
+it if it's already selected. Each selected record has a magenta bar beside it.
+The right end of the prompt's row shows how many are selected, such as
+`2 selected`, if that takes at most half of the row.
+
+Records stay selected when the query changes, even if they no longer match.
+Accepting outputs every selected record in the order they were selected, and
+leaves out the highlighted record unless it's selected too. If nothing is
+selected, it outputs the highlighted record, as without `--multi`.
 
 ## Preview output
 

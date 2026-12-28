@@ -14,6 +14,7 @@ pub struct Options {
     pub read0: bool,
     pub keyed: bool,
     pub exact: bool,
+    pub multi: bool,
     pub order: Order,
     pub frecency: Option<Scope>,
     pub header: Option<String>,

@@ -111,9 +111,18 @@ fn taken(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Parses `--accept`'s comma-separated key names.
-pub fn parse_accept_keys(list: &str) -> Result<Vec<AcceptKey>, AcceptKeyError> {
-    list.split(',').map(str::parse).collect()
+/// Parses `--accept`'s comma-separated key names. With `multi`, Tab and
+/// Shift-Tab are taken too.
+pub fn parse_accept_keys(list: &str, multi: bool) -> Result<Vec<AcceptKey>, AcceptKeyError> {
+    list.split(',')
+        .map(|name| match name.parse()? {
+            AcceptKey::Tab | AcceptKey::ShiftTab if multi => Err(AcceptKeyError::Taken {
+                name: name.to_owned(),
+                why: "it selects records with --multi",
+            }),
+            key => Ok(key),
+        })
+        .collect()
 }
 
 /// A name `--accept` can't take.
@@ -159,7 +168,7 @@ mod tests {
     fn names() {
         let list = "enter,alt-enter,tab,shift-tab,left,right,home,end,insert,delete,\
                     ctrl-y,alt-o,alt-1,f1,f12";
-        let names: Vec<String> = parse_accept_keys(list)
+        let names: Vec<String> = parse_accept_keys(list, false)
             .unwrap()
             .iter()
             .map(AcceptKey::to_string)
@@ -171,7 +180,7 @@ mod tests {
     #[test]
     fn keys_keep_the_order_given() {
         assert_eq!(
-            parse_accept_keys("ctrl-y,ctrl-o"),
+            parse_accept_keys("ctrl-y,ctrl-o", false),
             Ok(vec![AcceptKey::Ctrl('y'), AcceptKey::Ctrl('o')])
         );
     }
@@ -205,6 +214,21 @@ mod tests {
     }
 
     #[test]
+    fn multi_takes_the_keys_that_select() {
+        for name in ["tab", "shift-tab"] {
+            let error = parse_accept_keys(&format!("ctrl-y,{name}"), true).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("can't accept with `{name}`: it selects records with --multi")
+            );
+        }
+        assert_eq!(
+            parse_accept_keys("ctrl-y,alt-enter", true),
+            Ok(vec![AcceptKey::Ctrl('y'), AcceptKey::AltEnter])
+        );
+    }
+
+    #[test]
     fn every_ctrl_letter_is_a_key_or_taken() {
         for letter in 'a'..='z' {
             let name = format!("ctrl-{letter}");
@@ -230,7 +254,7 @@ mod tests {
     #[test]
     fn one_bad_name_fails_the_list() {
         for list in ["", "ctrl-y,", ",ctrl-y", "ctrl-y, ctrl-o", "ctrl-y,ctrl-c"] {
-            assert!(parse_accept_keys(list).is_err());
+            assert!(parse_accept_keys(list, false).is_err());
         }
     }
 
@@ -251,6 +275,6 @@ mod tests {
         let keys = tc.draw(vecs(sampled_from(all)).min_size(1));
         let names: Vec<String> = keys.iter().map(AcceptKey::to_string).collect();
 
-        assert_eq!(parse_accept_keys(&names.join(",")), Ok(keys));
+        assert_eq!(parse_accept_keys(&names.join(","), false), Ok(keys));
     }
 }

@@ -104,6 +104,7 @@ async fn pick(options: Options, signals: &mut Signals) -> Result<Outcome, RunErr
     let mut changed = true;
 
     loop {
+        let mut step = None;
         // Sending a request fails only if the worker panicked, which the next
         // receive reports.
         tokio::select! {
@@ -116,18 +117,12 @@ async fn pick(options: Options, signals: &mut Signals) -> Result<Outcome, RunErr
                 if action == Action::Resize {
                     picker.resize(terminal.size()?);
                 }
-                match picker.act(action) {
-                    Some(Step::Finish(outcome)) => return Ok(outcome),
-                    Some(Step::Search(request)) => drop(requests.send(request)),
-                    None => {}
-                }
+                step = picker.act(action);
                 changed = true;
             }
             response = responses.recv() => {
                 let response = response.ok_or(RunError::Stopped("search"))?;
-                if let Some(outcome) = picker.found(response) {
-                    return Ok(outcome);
-                }
+                step = picker.found(response);
                 changed = true;
             }
             event = receive(&mut input) => {
@@ -151,6 +146,11 @@ async fn pick(options: Options, signals: &mut Signals) -> Result<Outcome, RunErr
                 picker.draw(|layout, view| terminal.draw(layout, view))?;
                 changed = false;
             }
+        }
+        match step {
+            Some(Step::Finish(outcome)) => return Ok(outcome),
+            Some(Step::Search(request)) => drop(requests.send(request)),
+            None => {}
         }
     }
 }

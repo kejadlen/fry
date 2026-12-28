@@ -12,7 +12,7 @@ use fry::ui::parse_accept_keys;
 const VERSION: &str = env!("FRY_VERSION");
 
 /// A fuzzy finder. Reads records from stdin, draws on /dev/tty, and writes the
-/// accepted record to stdout.
+/// accepted records to stdout.
 #[derive(Debug, Parser)]
 // A repeated option overrides the earlier one, so a shell alias's defaults can
 // be overridden.
@@ -40,6 +40,10 @@ pub struct Cli {
     /// Match the query as a substring instead of fuzzily
     #[arg(short, long)]
     exact: bool,
+
+    /// Select any number of records with Tab and Shift-Tab, and accept them all
+    #[arg(short, long)]
+    multi: bool,
 
     /// How to order matches
     #[arg(long, value_enum, default_value_t = OrderArg::Rank)]
@@ -71,7 +75,7 @@ impl Cli {
         let accept = self
             .accept
             .as_deref()
-            .map(parse_accept_keys)
+            .map(|list| parse_accept_keys(list, self.multi))
             .transpose()?
             .unwrap_or_default();
 
@@ -80,6 +84,7 @@ impl Cli {
             read0: self.read0,
             keyed: self.keyed,
             exact: self.exact,
+            multi: self.multi,
             order: match self.order {
                 OrderArg::Rank => Order::Rank,
                 OrderArg::Input => Order::Input,
@@ -137,6 +142,7 @@ mod tests {
             "--read0",
             "--keyed",
             "--exact",
+            "--multi",
             "--order",
             "input",
             "--frecency",
@@ -156,6 +162,7 @@ mod tests {
                 read0: true,
                 keyed: true,
                 exact: true,
+                multi: true,
                 order: Order::Input,
                 frecency: Some(Scope::Cwd),
                 header: Some("h".into()),
@@ -172,11 +179,12 @@ mod tests {
             read0: true,
             keyed: true,
             exact: true,
+            multi: true,
             ..Options::default()
         };
 
-        assert_eq!(options(&["-q", "q", "-0", "-k", "-e"]), expected);
-        assert_eq!(options(&["-0keqq"]), expected);
+        assert_eq!(options(&["-q", "q", "-0", "-k", "-e", "-m"]), expected);
+        assert_eq!(options(&["-0kemqq"]), expected);
     }
 
     #[test]
@@ -207,6 +215,14 @@ mod tests {
         assert_eq!(parsed.query, "-x");
         assert_eq!(parsed.header.as_deref(), Some("--"));
         assert_eq!(parsed.preview.as_deref(), Some("-n {}"));
+    }
+
+    #[test]
+    fn multi_keeps_tab_from_accepting() {
+        let parse = |args: &[&str]| Cli::try_parse_from(args).unwrap().into_options();
+
+        assert!(parse(&["fry", "--accept", "tab"]).is_ok());
+        assert!(parse(&["fry", "--accept", "tab", "-m"]).is_err());
     }
 
     #[test]

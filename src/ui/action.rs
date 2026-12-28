@@ -23,7 +23,13 @@ pub enum Action {
     PageUp,
     PageDown,
     CyclePreview,
-    /// Accept the highlighted record. The key is the one that was pressed.
+    /// Select the highlighted record, or deselect it, and move down. Does
+    /// nothing without `--multi`.
+    ToggleDown,
+    /// The same, but move up.
+    ToggleUp,
+    /// Accept the selected records, or the highlighted one if none
+    /// are. The key is the one that was pressed.
     Accept(AcceptKey),
     Abort,
     /// The terminal changed size, so the screen needs drawing again.
@@ -65,6 +71,8 @@ fn key_action(key: KeyEvent, accept: &[AcceptKey]) -> Option<Action> {
             // Ctrl-/ sends byte 0x1f, which crossterm calls ctrl-7. Terminals
             // with extended key reporting name the key itself.
             (KeyModifiers::CONTROL, KeyCode::Char('7' | '/' | '_')) => Action::CyclePreview,
+            (KeyModifiers::NONE, KeyCode::Tab) => Action::ToggleDown,
+            (KeyModifiers::SHIFT, KeyCode::BackTab) => Action::ToggleUp,
             (KeyModifiers::NONE, KeyCode::Esc)
             | (KeyModifiers::CONTROL, KeyCode::Char('c' | 'g')) => Action::Abort,
             // Uppercase letters come with Shift.
@@ -155,6 +163,8 @@ mod tests {
             (KeyCode::Char('7'), CTRL, Action::CyclePreview),
             (KeyCode::Char('/'), CTRL, Action::CyclePreview),
             (KeyCode::Char('_'), CTRL, Action::CyclePreview),
+            (KeyCode::Tab, NONE, Action::ToggleDown),
+            (KeyCode::BackTab, KeyModifiers::SHIFT, Action::ToggleUp),
             (KeyCode::Esc, NONE, Action::Abort),
             (KeyCode::Char('c'), CTRL, Action::Abort),
             (KeyCode::Char('g'), CTRL, Action::Abort),
