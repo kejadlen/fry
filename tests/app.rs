@@ -29,6 +29,8 @@ use std::sync::PoisonError;
 use std::thread;
 use std::time::Duration;
 use std::time::Instant;
+use std::time::SystemTime;
+use std::time::UNIX_EPOCH;
 
 use rustix::fs::Mode;
 use rustix::fs::OFlags;
@@ -796,6 +798,29 @@ fn frecency_remembers_picks_by_directory() {
     // Neither "three" from `here` nor "one" counts in `state`.
     let exit = pick(&state, &state, &["-k", "--frecency", "cwd"], unpicked);
     assert_eq!(exit.stdout, b"1\n");
+}
+
+#[test]
+fn a_pick_is_saved_with_the_time_it_was_made() {
+    let unix_time = || {
+        let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        i64::try_from(since_epoch.as_secs()).unwrap()
+    };
+    let state = tempfile::tempdir().unwrap();
+
+    let before = unix_time();
+    let exit = pick(state.path(), state.path(), &["--frecency", "all"], "▌ 1");
+    let after = unix_time();
+
+    assert_eq!(exit.code, Some(0), "{}", exit.screen);
+    let database = rusqlite::Connection::open(state.path().join("fry/frecency.db")).unwrap();
+    let picked_at: i64 = database
+        .query_row("SELECT picked_at FROM picks", [], |row| row.get(0))
+        .unwrap();
+    assert!(
+        (before..=after).contains(&picked_at),
+        "{before} {picked_at} {after}"
+    );
 }
 
 #[test]
