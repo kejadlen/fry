@@ -1,7 +1,7 @@
 //! Remembering picks, so that frequent and recent ones rank higher.
 //!
 //! The database holds raw picks rather than scores
-//! (`docs/adr/0010-frecency.md`), so changing the constants here changes how
+//! (`docs/adr/2026-12-28-frecency.md`), so changing the constants here changes how
 //! every past pick counts. It is open only while fry starts and after a pick.
 
 use std::collections::HashMap;

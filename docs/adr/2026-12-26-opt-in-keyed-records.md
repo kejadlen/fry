@@ -1,4 +1,4 @@
-# 0006: Make keyed records opt-in
+# Make keyed records opt-in
 
 Date: 2026-12-26
 Status: Accepted

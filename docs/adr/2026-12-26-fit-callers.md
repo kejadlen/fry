@@ -1,7 +1,7 @@
-# 0001: Fit fry to its callers, not to fzf or fzy
+# Fit fry to its callers, not to fzf or fzy
 
 Date: 2026-12-26
-Status: Accepted, except that 0011 supersedes leaving out multi-select
+Status: Accepted, except that [a later record](2026-12-28-multi-select.md) supersedes leaving out multi-select
 
 ## Context
 

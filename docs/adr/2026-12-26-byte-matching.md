@@ -1,4 +1,4 @@
-# 0005: Match on bytes, ignoring ASCII case
+# Match on bytes, ignoring ASCII case
 
 Date: 2026-12-26
 Status: Accepted

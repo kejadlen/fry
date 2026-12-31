@@ -1,4 +1,4 @@
-# 0003: Build the plain picker before a Rex launcher
+# Build the plain picker before a Rex launcher
 
 Date: 2026-12-26
 Status: Accepted

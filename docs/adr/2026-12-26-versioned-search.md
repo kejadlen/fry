@@ -1,7 +1,7 @@
-# 0008: Version searches instead of cancelling them
+# Version searches instead of cancelling them
 
 Date: 2026-12-26
-Status: Superseded by 0009
+Status: Superseded by [Split searches across cores, and stop outdated ones](2026-12-27-split-and-stop-searches.md)
 
 ## Context
 

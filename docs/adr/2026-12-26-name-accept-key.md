@@ -1,4 +1,4 @@
-# 0007: Name the accepting key in the output
+# Name the accepting key in the output
 
 Date: 2026-12-26
 Status: Accepted

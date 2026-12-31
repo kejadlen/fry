@@ -3,7 +3,7 @@
 //! A candidate's id is its position in the append-only list of input. Searches
 //! are versioned by the query's generation. One worker takes them in turn,
 //! splits each across all cores but one, and stops one when a newer query arrives
-//! (`docs/adr/0009-split-and-stop-searches.md`).
+//! (`docs/adr/2026-12-27-split-and-stop-searches.md`).
 
 use std::cmp::Ordering;
 use std::collections::VecDeque;

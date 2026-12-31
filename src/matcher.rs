@@ -1,7 +1,7 @@
 //! fzy's match test, score, and match positions, plus substring search.
 //!
 //! Queries and labels are bytes, compared ignoring ASCII case
-//! (`docs/adr/0005-byte-matching.md`).
+//! (`docs/adr/2026-12-26-byte-matching.md`).
 //!
 //! The fuzzy matcher is a port of `src/match.c`, `src/bonus.h`, and the
 //! scoring constants in `src/config.def.h` from fzy

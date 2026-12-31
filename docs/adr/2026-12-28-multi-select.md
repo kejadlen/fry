@@ -1,11 +1,11 @@
-# 0011: Select several records with an option
+# Select several records with an option
 
 Date: 2026-12-28
 Status: Accepted
 
 ## Context
 
-[0001](0001-fit-callers.md) left multi-select out of scope, for callers to
+[Fit fry to its callers](2026-12-26-fit-callers.md) left multi-select out of scope, for callers to
 handle where needed. A caller can't do that well, though: it would have to run
 fry once per record, losing the query and the list each time.
 

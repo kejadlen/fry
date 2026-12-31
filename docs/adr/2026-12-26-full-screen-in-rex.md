@@ -1,4 +1,4 @@
-# 0002: Run full-screen only, inside Rex
+# Run full-screen only, inside Rex
 
 Date: 2026-12-26
 Status: Accepted

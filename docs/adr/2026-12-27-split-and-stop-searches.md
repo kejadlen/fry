@@ -1,11 +1,11 @@
-# 0009: Split searches across cores, and stop outdated ones
+# Split searches across cores, and stop outdated ones
 
 Date: 2026-12-27
 Status: Accepted
 
 ## Context
 
-Under [0008](0008-versioned-search.md), one worker ran every search on one thread and always finished it. On 4
+Under [versioned searches](2026-12-26-versioned-search.md), one worker ran every search on one thread and always finished it. On 4
 cores, a query that matches nearly all of 2 million paths took 0.5 to 1.4
 seconds. A key typed during that search waited for it to finish before its
 own search began.
@@ -22,7 +22,7 @@ problems:
 
 ## Decision
 
-Searches are still versioned as in 0008. `app` bumps a generation number with
+Searches are still versioned as in that record. `app` bumps a generation number with
 each query change and discards results with an older one. Candidates stay in
 append-only shared chunks, and a new batch is searched alone and merged. One
 worker still takes requests in order, and it now does two more things:

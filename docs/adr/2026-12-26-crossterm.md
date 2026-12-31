@@ -1,4 +1,4 @@
-# 0004: Draw with crossterm, not ratatui
+# Draw with crossterm, not ratatui
 
 Date: 2026-12-26
 Status: Accepted
