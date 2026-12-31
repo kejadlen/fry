@@ -1,0 +1,16 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "nix": { "enabled": true },
+  "lockFileMaintenance": { "enabled": true },
+  "timezone": "America/Los_Angeles",
+  "schedule": ["* 0-5 * * 1"],
+  "semanticCommits": "disabled",
+  "packageRules": [
+    {
+      "description": "Each merge to main publishes a release, so batch what's safe to land together",
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "minor and patch updates"
+    }
+  ]
+}
